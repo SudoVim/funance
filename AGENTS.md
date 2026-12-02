@@ -1,0 +1,136 @@
+# AGENTS.md
+
+Funance tracks brokerage purchases over time and turns them into fund and portfolio performance. This repo is the Django backend. The working UI is Django admin. A separate frontend is not in this tree (CORS allows `localhost:3000`, `3001`, and `5173`).
+
+## Layout
+
+| Path | Role |
+| --- | --- |
+| `funance/` | Settings, root URLs, Elasticsearch client, RQ scheduler command |
+| `api/` | Mounts `/api/v1/` |
+| `accounts/` | Custom user model `Account` (`AUTH_USER_MODEL`) |
+| `tickers/` | One row per symbol. PK is `symbol` (max 10). `current_price` is denormalized here |
+| `funds/` | Funds, versions, allocations, confidence, version actions |
+| `funds/portfolio/` | `Portfolio`, `PortfolioVersion`, `PortfolioWeek`. Not its own Django app. Re-exported from `funds/models.py` via `import *` |
+| `holdings/` | Brokerage accounts, documents, positions, and the Fidelity parsers |
+| `holdings/positions/` | In-memory position math (`Position`, `PositionAction`, sales, generations). Not Django models |
+| `subs/SudoVim/funance-data` | Git submodule. Package `funance_data`: Elasticsearch stores for ticker info and daily OHLC |
+| `subs/SudoVim/django-helpers` | Git submodule. Package `django_helpers`: admin base classes, prefetch helper, admin links |
+
+Historical prices are not in Postgres. `Ticker.daily` / `Ticker.info` read `funance_data` (`TickerDailyStore`, `TickerInfoStore`). `./index.py` creates those indices. It does not start Django. Django copies ES settings into `funance_data` config only after settings load.
+
+## Domain
+
+A `Portfolio` owns `Fund`s and `HoldingAccount`s. A holding account is a brokerage account: cash rows, symbol aliases, uploaded Fidelity statement/activity files, and positions.
+
+Positions are parsed, then stored:
+
+- Latest `statement` document seeds opening buys (`holdings/fidelity.py` `StatementParser`). The statement date is parsed from the filename (`-<MMDDYYYY>-`), not the file body.
+- `activity` documents are applied after that, ordered by `order`, then `created_at` (`ActivityParser`). Aliases map discoverable symbols (CUSIPs and the like) onto ticker symbols.
+- `holdings/account.py` writes the in-memory `PositionSet` onto `HoldingAccountPosition`, `HoldingAccountAction`, `HoldingAccountSale`, and `HoldingAccountGeneration`.
+
+Sync is append-only by date. Actions and sales on or before the latest stored date are skipped, so a re-parse does not rewrite history. Admin `reset_positions` deletes that account's actions, sales, and generations (it does not re-parse, and it leaves the position rows). `parse_positions` only enqueues `parse_and_sync_positions`. `shore_up_buy_actions` then walks buys FIFO against total sale quantity and sets `remaining_quantity`.
+
+`HoldingAccountGeneration` is a cash event on a position (dividend, cap gain, fee, royalty, return of capital, or a Fidelity row tagged `interest`). That event type is real parsed cashflow.
+
+Fund and portfolio **shares** are allocation units (fund version default 1000, portfolio default 10000), not brokerage share counts. Brokerage size is `HoldingAccountPosition.quantity`.
+
+`Fund` and `Portfolio` each point at an `active_version`. Versions form a parent chain. Admin action `create_new_versions` snapshots the current portfolio version and versions each fund. `funds.funds.activate` marks one `FundVersion` active.
+
+Confidence is live. Allocations carry weekly, monthly, and quarterly confidence. Those roll up to suggested portfolio-share changes (`confidence_shift_percentage`, `funds/confidence.py`). Do not confuse this with interest.
+
+Version actions (`funds/version_actions.py`): a fund version can `ADD` or `REMOVE` portfolio shares. An allocation can `FLOAT`, `HOLD`, `SELL_REALLOCATE_SHARES`, `SELL_REMOVE_SHARES`, or `BUY`.
+
+Weekly performance (`funds/portfolio/performance.py`) writes `PortfolioWeek` profit, generation profit, and net cost basis from holding-account activity. It also writes `sale_interest`; see below.
+
+## Where behavior is triggered
+
+Django admin (`/admin`, no trailing slash in the URLconf) is the operational UI. Admins subclass `django_helpers.admin.DHModelAdmin`. List columns like `position_value|dollars` are django-helpers formatters, not model fields. Change actions call module-level functions:
+
+- Holding account: `reset_positions` (delete parsed rows), `parse_positions` (enqueue sync), `update_tickers`
+- Ticker: `query_latest` (RQ jobs `query_info` / `query_daily`, then `update_price`)
+- Fund version: allocate from positions, reset portfolio shares to value, apply share actions
+- Portfolio: update tickers, sync performance weeks, create new versions, reset shares to value
+
+Background work is django-rq, not Celery. Queues are `default` and `low` (`funance/settings.py`). Jobs use `@job` and `.delay()`. Celery is a dependency and is unused. `funance/schedules.py` is imported by `run_scheduler` and is empty.
+
+The REST API is thin. Knox token auth. Settings set the authentication class and a page size of 100, and do not set `DEFAULT_PERMISSION_CLASSES`. Views that need a user set `IsAuthenticated` themselves.
+
+- `POST /api/v1/accounts/login`, `logout`, `logoutall`; `GET /api/v1/accounts/account`
+- `/api/v1/funds/` and `/api/v1/holding_accounts/`: list, retrieve, create, update. Querysets are limited to `request.user`. Create sets `owner`. No delete mixin.
+
+`FundSerializer` lists `shares`, which is not a field on `Fund` (it lives on `FundVersion`). Do not treat the serializers as a complete view of the models.
+
+## Dev environment
+
+Python `>=3.14,<3.15`. Dependencies are `pyproject.toml` plus `uv.lock` (`uv sync --locked`). `README.md` and `scripts/build.sh` still describe pipenv, `requirements.txt`, and Python 3.10. Ignore those.
+
+`make build` / `make run` use Docker Compose:
+
+- `web`: Django `runserver` on port **8005**. Source is bind-mounted at `/code`.
+- `db`: Postgres 14. Database `postgres`, user `postgres`, password `password`. Host is `db` unless `DB_HOST` is set.
+- `redis`: Redis 6. Cache and both RQ queues. Cache timeout is `None`.
+- `worker`: `python manage.py rqworker-pool default low --num-workers 2`
+- `scheduler`: `python manage.py run_scheduler`
+- `elastic`: Elasticsearch 8.13.0, single-node. Settings default to `http://elastic:9200`, user `elastic`, empty password, index prefix `funance-`.
+
+`uv sync` and the image do not install the submodules. CI checks them out (`submodules: recursive`) and also does not put them on `PYTHONPATH`. `funance/settings.py` imports `funance_data` at startup, so Django commands fail until both packages import. Check out the submodules first. Each package lives at the submodule root, so `PYTHONPATH` needs `subs/SudoVim/funance-data` and `subs/SudoVim/django-helpers` (or install those trees into the env) before `migrate`, tests, or `index.py`.
+
+Money is `Decimal`. Most money columns are `max_digits=32`, `decimal_places=8`. Cash totals use 4 decimal places. Parsers quantize prices to 8 places. Do not use `float`.
+
+`HoldingAccount.currency` stores `US` (label `USD`). `Ticker.symbol` is max 10 characters; `HoldingAccountPosition.ticker_symbol` and aliases allow 16. A position's `ticker` FK can be null; `value` is null without a price.
+
+Uploaded statements land under `data/holding_account_documents/` (`data/*` is gitignored).
+
+## Commands
+
+Docker (what the Makefile runs):
+
+```bash
+make build          # docker compose build
+make run            # compose up (web, db, redis, worker, scheduler, elastic)
+make migrate        # manage.py migrate
+make migrations     # manage.py makemigrations
+make bash           # shell in the web container; run ./index.py and createsuperuser here
+make shell          # Django shell, not bash
+make format         # ruff check --select I --fix, then ruff format
+make lint           # ruff check, then basedpyright --warnings
+make test           # manage.py test
+make test-fast      # manage.py test --parallel
+make fastci         # format, lint, test-fast
+```
+
+Host-side, matching CI (Postgres must be reachable; set `DB_HOST` if it is not `db`):
+
+```bash
+uv sync --locked
+uv run ruff check --select I
+uv run ruff format --check
+uv run ruff check
+uv run basedpyright --warnings
+uv run python manage.py makemigrations --check
+uv run python manage.py test --noinput
+```
+
+## CI
+
+`.github/workflows/django.yml` runs on every push. Ubuntu 22.04, Python 3.14, Postgres 14, `DB_HOST=127.0.0.1`, submodules checked out. No Redis or Elasticsearch services. Steps are the host-side commands above, in that order. Do not hand-edit migrations; `makemigrations --check` must pass. `make migrations` is how to generate them. Ruff excludes `migrations/`.
+
+Dependabot updates GitHub Actions and uv weekly.
+
+## Conventions
+
+- Domain functions in `funds/funds.py`, `funds/portfolio/portfolio.py`, and `holdings/account.py` are module-level and take the model instance as `self`, including the RQ jobs. Keep that shape when editing those modules.
+- Prefetch before walking `position_value`, confidence, or portfolio totals. Models expose `Prefetch` classes built with `django_helpers.prefetch` and combined with `|`. `FundVersionAllocation.Prefetch` is the class `FuncVersionAllocationPrefetch` (the name is misspelled). Do not rename it in passing.
+- In-memory lists (`UniqueList`) drop duplicates. A `PositionAction` key is `(date, action, quantity, price)`. `ActionList.append` also rejects an action dated before the previous one. `add_buy` then returns `None`; `add_sale` returns `(None, SaleList())`.
+- Formatting and lint are Ruff. `make format` fixes import order (`I`) and formats. Black is installed and unused by the Makefile and CI. Ruff ignores `F401`, `F403`, and `E741` everywhere, and `F841` in `test_*.py`.
+- Typecheck with `basedpyright --warnings`. `mypy.ini` exists; CI does not run mypy. `pyrightconfig.json` excludes tests, factories, migrations, `subs/`, `funance_data`, and `django_helpers`, and turns off several reports (`Any`, unused parameters, import cycles). Use `typing_extensions.override`. `manage.py` applies `django_stubs_ext.monkeypatch()`.
+- `notes/` is scratch, not documentation.
+- `DEBUG` is on and `SECRET_KEY` is hardcoded. The local database password is `password`.
+
+## Owner rules
+
+- Do not add tests. Existing tests stay; do not write new ones.
+- Interest is abandoned. It was not calculated correctly. Do not calculate it or build features on it. That includes `PositionSale.interest`, `potential_interest`, `average_potential_interest`, `SaleList.total_interest`, `GenerationList.average_interest`, the position `total_interest` properties, and `PortfolioWeek.sale_interest`. Leave the code in place unless a change is specifically to remove it. Profit, cost basis, quantity, confidence, and generation cash events stay in play. A generation with `event="interest"` is a parsed payment, not this yield math.
+- Split work into small, individually reviewable PRs.
+- Keep PR descriptions to a few lines: what changed, and anything the reviewer needs to know.
