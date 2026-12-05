@@ -131,6 +131,5 @@ Dependabot updates GitHub Actions and uv weekly.
 ## Owner rules
 
 - Do not add tests. Existing tests stay; do not write new ones.
-- Interest is abandoned. It was not calculated correctly. Do not calculate it or build features on it. That includes `PositionSale.interest`, `potential_interest`, `average_potential_interest`, `SaleList.total_interest`, `GenerationList.average_interest`, the position `total_interest` properties, and `PortfolioWeek.sale_interest`. Leave the code in place unless a change is specifically to remove it. Profit, cost basis, quantity, confidence, and generation cash events stay in play. A generation with `event="interest"` is a parsed payment, not this yield math.
 - Split work into small, individually reviewable PRs.
 - Keep PR descriptions to a few lines: what changed, and anything the reviewer needs to know.
