@@ -64,7 +64,7 @@ class OffsetSaleTests(AvailablePurchasesTestCase):
         self.assertEqual(
             [
                 {
-                    "interest": Decimal("11.97597077146470560681999157"),
+                    "interest": Decimal("722.1935615953336935048804594"),
                     "profit": Decimal("14.00"),
                     "purchase_date": datetime.date(2025, 3, 17),
                     "purchase_price": Decimal("213.49"),
@@ -99,7 +99,7 @@ class OffsetSaleTests(AvailablePurchasesTestCase):
         self.assertEqual(
             [
                 {
-                    "interest": Decimal("11.97597077146470560681999157"),
+                    "interest": Decimal("722.1935615953336935048804594"),
                     "profit": Decimal("28.00"),
                     "purchase_date": datetime.date(2025, 3, 17),
                     "purchase_price": Decimal("213.49"),
