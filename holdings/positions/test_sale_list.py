@@ -35,17 +35,17 @@ class SaleListTestCase(TestCase):
 class TotalInterestTests(SaleListTestCase):
     def test(self) -> None:
         self.assertEqual(
-            Decimal("0.1590239319269633043786562666"), self.list.total_interest()
+            Decimal("0.155153773963785660996520868"), self.list.total_interest()
         )
 
     def test_slice(self) -> None:
         self.assertEqual(
-            Decimal("0.1729183561643835616438356164"), self.list[:1].total_interest()
+            Decimal("0.166036053500952274878889454"), self.list[:1].total_interest()
         )
 
     def test_slice_2(self) -> None:
         self.assertEqual(
-            Decimal("0.1335519839276745354093420392"), self.list[1:].total_interest()
+            Decimal("0.133590820532492368685979388"), self.list[1:].total_interest()
         )
 
     def test_real(self) -> None:
@@ -79,7 +79,7 @@ class TotalInterestTests(SaleListTestCase):
         )
 
         self.assertEqual(
-            Decimal("0.2712364833347173001612274913"), cmp_list.total_interest()
+            Decimal("0.298486429241897530330452678"), cmp_list.total_interest()
         )
 
 

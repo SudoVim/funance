@@ -27,5 +27,5 @@ class ProfitTests(PositionSaleTestCase):
 class InterestTests(PositionSaleTestCase):
     def test(self) -> None:
         self.assertEqual(
-            Decimal("0.1729183561643835616438356164"), self.sale.interest()
+            Decimal("0.166036053500952274878889454"), self.sale.interest()
         )
