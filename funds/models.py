@@ -179,8 +179,12 @@ class FundVersion(models.Model):
     )
 
     class VersionAction(models.TextChoices):
+        FLOAT = "FLOAT"
+        HOLD = "HOLD"
         ADD = "ADD"
+        HOLD_AND_ADD = "HOLD_AND_ADD"
         REMOVE = "REMOVE"
+        HOLD_AND_REMOVE = "HOLD_AND_REMOVE"
 
     #: Preselected portfolio-share action. None until one is chosen.
     version_action = models.CharField(
@@ -188,7 +192,7 @@ class FundVersion(models.Model):
         choices=VersionAction.choices,
         blank=True,
         null=True,
-        default=None,
+        default=VersionAction.HOLD,
     )
 
     #: Portfolio shares to add or remove when the action is applied.

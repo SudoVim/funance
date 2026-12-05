@@ -16,7 +16,6 @@ from funds.models import Fund, FundVersion
 from funds.portfolio.models import Portfolio, PortfolioVersion, PortfolioWeek
 from funds.portfolio.performance import sync_performance_weeks
 from funds.portfolio.portfolio import (
-    apply_suggestions,
     create_new_versions,
     reset_shares_to_value,
     update_tickers,
@@ -87,7 +86,7 @@ class FundInline(DHModelTabularInline[Fund]):
                     )
                 )
             )
-            .order_by("-active_version__portfolio_shares")
+            .order_by("-active_version__portfolio_shadjango_rq,res")
         )
 
 
@@ -308,12 +307,6 @@ class FundVersionInline(DHModelTabularInline[FundVersion]):
         "portfolio_shares",
         "version_action",
         "modify_shares",
-        "portfolio_modifier",
-        "confidence_percentage|percent",
-        "suggested_portfolio_change",
-        "suggested_portfolio_change_percent|percent",
-        "suggested_portfolio_change_value|dollars",
-        "total_change|dollars",
     )
     readonly_fields = (
         "fund",
@@ -323,11 +316,6 @@ class FundVersionInline(DHModelTabularInline[FundVersion]):
         "budget_percent|percent",
         "change_percent|percent",
         "change|dollars",
-        "confidence_percentage|percent",
-        "suggested_portfolio_change",
-        "suggested_portfolio_change_percent|percent",
-        "suggested_portfolio_change_value|dollars",
-        "total_change|dollars",
     )
     extra = 0
     show_change_link = True
@@ -369,9 +357,6 @@ class FundVersionInline(DHModelTabularInline[FundVersion]):
     def change(self, obj: FundVersion) -> Decimal | None:
         return obj.budget_delta
 
-    def total_change(self, obj: FundVersion) -> Decimal:
-        return obj.budget_delta + obj.suggested_portfolio_change_value
-
 
 @admin.register(PortfolioVersion)
 class PortfolioVersionAdmin(DHModelAdmin[PortfolioVersion]):
@@ -401,7 +386,7 @@ class PortfolioVersionAdmin(DHModelAdmin[PortfolioVersion]):
         "links",
         "action_buttons",
     )
-    change_actions = ("apply_portfolio_suggestions",)
+    change_actions = tuple()
     inlines = (FundVersionInline,)
 
     @override
@@ -584,21 +569,6 @@ class PortfolioVersionAdmin(DHModelAdmin[PortfolioVersion]):
             "{}",
             list(iterate_links()),
         )
-
-    def apply_portfolio_suggestions(
-        self, request: HttpRequest, pk: Any
-    ) -> HttpResponse:
-        obj = self.get_object(request, pk)
-        if not obj:
-            self.message_user(
-                request,
-                "Object not found.",
-                level="ERROR",
-            )
-            return self.redirect_referrer(request)
-
-        apply_suggestions(obj)
-        return self.redirect_referrer(request)
 
     def update_end_value(self, request: HttpRequest, pk: Any) -> HttpResponse:
         obj = self.get_object(request, pk)
