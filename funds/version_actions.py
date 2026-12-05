@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django.db import transaction
 
+from funds.funds import reset_portfolio_to_value
 from funds.models import FundVersion, FundVersionAllocation
 
 
@@ -13,8 +14,17 @@ def apply_portfolio_share_action(fund_version: FundVersion) -> None:
     shares unchanged.
     """
     match fund_version.version_action:
+        case FundVersion.VersionAction.HOLD:
+            delta = 0
+            reset_portfolio_to_value(fund_version)
+        case FundVersion.VersionAction.HOLD_AND_ADD:
+            reset_portfolio_to_value(fund_version)
+            delta = fund_version.modify_shares
         case FundVersion.VersionAction.ADD:
             delta = fund_version.modify_shares
+        case FundVersion.VersionAction.HOLD_AND_REMOVE:
+            reset_portfolio_to_value(fund_version)
+            delta = -fund_version.modify_shares
         case FundVersion.VersionAction.REMOVE:
             delta = -fund_version.modify_shares
         case _:
