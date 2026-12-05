@@ -82,6 +82,40 @@ class TotalInterestTests(SaleListTestCase):
             Decimal("0.298486429241897530330452678"), cmp_list.total_interest()
         )
 
+    def test_empty(self) -> None:
+        self.assertEqual(Decimal("0"), SaleList().total_interest())
+
+    def test_same_day(self) -> None:
+        sale = PositionSale(
+            "AAPL",
+            Decimal("1"),
+            datetime.date(2024, 6, 1),
+            Decimal("100.00"),
+            datetime.date(2024, 6, 1),
+            Decimal("102.00"),
+        )
+        self.assertEqual(
+            Decimal("72.41086681574027235820537972"),
+            SaleList([sale]).total_interest(),
+        )
+
+    def test_same_day_with_hold(self) -> None:
+        sales = self.list.copy()
+        sales.append(
+            PositionSale(
+                "AAPL",
+                Decimal("1"),
+                datetime.date(2024, 6, 1),
+                Decimal("100.00"),
+                datetime.date(2024, 6, 1),
+                Decimal("102.00"),
+            )
+        )
+        self.assertEqual(
+            Decimal("0.157420628052063014335691244"),
+            sales.total_interest(),
+        )
+
 
 class CopyTests(SaleListTestCase):
     def test(self) -> None:
