@@ -54,7 +54,9 @@ class SaleList(Sequence[PositionSale], Pythonable[SaleListList], Copyable):
 
     def total_interest(self) -> Decimal:
         """
-        Calculate the converted interest of the sale.
+        Calculate the converted interest of the sales.
+
+        A sale bought and sold on the same day counts as one day held.
         """
         if len(self) == 0:
             return Decimal("0")
@@ -68,17 +70,18 @@ class SaleList(Sequence[PositionSale], Pythonable[SaleListList], Copyable):
                 sum(
                     s.investment
                     for s in self
-                    if s.purchase_date <= day and s.sale_date > day
+                    if s.days_held and s.purchase_date <= day and s.sale_date > day
                 )
             )
             day += datetime.timedelta(days=1)
 
-        total_days = (end_day - start_day).days
-        normalized_investment = investment_days / total_days
-        year_percent = total_days / Decimal("365.25")
-        if normalized_investment == 0 or year_percent == 0:
+        for sale in self:
+            if sale.days_held == 0:
+                investment_days += sale.investment
+
+        if investment_days == 0:
             return Decimal("0")
-        return self.total_profit() / normalized_investment / year_percent
+        return self.total_profit() * Decimal("365.25") / investment_days
 
     @override
     def to_python(self) -> Pythonic:

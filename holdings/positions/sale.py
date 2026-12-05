@@ -74,13 +74,11 @@ class PositionSale(Pythonable["PositionSaleDict"], Copyable):
     def interest(self) -> Decimal:
         """
         Calculate the converted interest of the sale.
+
+        A sale bought and sold on the same day counts as one day held.
         """
-        year_percent = (
-            Decimal("1")
-            if not self.days_held
-            else Decimal(self.days_held) / Decimal("365.25")
-        )
-        return self.profit() / self.investment / year_percent
+        held_days = Decimal(self.days_held or 1)
+        return self.profit() * Decimal("365.25") / self.investment / held_days
 
     @override
     def to_python(self) -> Pythonic:
