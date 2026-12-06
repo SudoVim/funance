@@ -1,13 +1,34 @@
+from collections.abc import Callable
+
 from django.db.models import QuerySet
-from rest_framework import mixins, viewsets
+from rest_framework import mixins, status, viewsets
+from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.request import Request
+from rest_framework.response import Response
 from rest_framework.routers import BaseRouter
 from rest_framework.serializers import BaseSerializer
 from typing_extensions import override
 
-from .models import Fund
+from api.query import filter_bool, filter_uuid
+from django_helpers.prefetch import prefetch
+from funds.funds import allocate_from_position, reset_portfolio_to_value
+from funds.models import Fund, FundVersion, FundVersionAllocation
+from funds.portfolio.models import Portfolio, PortfolioVersion, PortfolioWeek
+from funds.portfolio.performance import sync_performance_weeks
+from funds.portfolio.portfolio import create_new_versions, update_tickers
+from funds.version_actions import (
+    apply_portfolio_share_action,
+    apply_version_actions,
+)
+
 from .serializers import (
     FundSerializer,
+    FundVersionAllocationSerializer,
+    FundVersionSerializer,
+    PortfolioSerializer,
+    PortfolioVersionSerializer,
+    PortfolioWeekSerializer,
 )
 
 
@@ -27,12 +48,247 @@ class FundViewSet(
 
     @override
     def get_queryset(self) -> QuerySet[Fund]:
-        return Fund.objects.filter(owner=self.request.user).order_by("name").all()
+        queryset = (
+            Fund.objects.filter(owner=self.request.user)
+            .select_related(
+                "active_version",
+                "active_version__portfolio_version",
+                "portfolio",
+            )
+            .prefetch_related(*Fund.Prefetch.PositionValue)
+            .order_by("name")
+        )
+        return filter_uuid(queryset, self.request, "portfolio")
 
     @override
     def perform_create(self, serializer: BaseSerializer) -> None:
         serializer.save(owner=self.request.user)
 
 
+class FundVersionViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
+    viewsets.GenericViewSet,
+):
+    """
+    Read a fund version, edit its share action, and apply that action.
+    """
+
+    serializer_class = FundVersionSerializer
+    permission_classes = [IsAuthenticated]
+
+    @override
+    def get_queryset(self) -> QuerySet[FundVersion]:
+        queryset = (
+            FundVersion.objects.filter(fund__owner=self.request.user)
+            .select_related("fund", "portfolio_version", "portfolio_version__portfolio")
+            .prefetch_related(
+                *(
+                    FundVersion.Prefetch.PositionValue
+                    | FundVersion.Prefetch.PositionPercentage
+                    | FundVersion.Prefetch.PortfolioValue
+                    | prefetch("allocations", "ticker")
+                )
+            )
+            .order_by("-active", "-created_at")
+        )
+        queryset = filter_uuid(queryset, self.request, "fund")
+        queryset = filter_uuid(queryset, self.request, "portfolio_version")
+        return filter_bool(queryset, self.request, "active")
+
+    def _apply(self, action: Callable[[FundVersion], None]) -> Response:
+        fund_version = self.get_object()
+        try:
+            action(fund_version)
+        except (AssertionError, ZeroDivisionError) as exc:
+            detail = str(exc) or "Cannot apply this action."
+            return Response({"detail": detail}, status=status.HTTP_400_BAD_REQUEST)
+        fund_version = self.get_queryset().get(pk=fund_version.pk)
+        return Response(self.get_serializer(fund_version).data)
+
+    @action(detail=True, methods=["post"])
+    def apply_portfolio_share_action(
+        self, request: Request, pk: str | None = None
+    ) -> Response:
+        return self._apply(apply_portfolio_share_action)
+
+    @action(detail=True, methods=["post"])
+    def apply_version_actions(
+        self, request: Request, pk: str | None = None
+    ) -> Response:
+        return self._apply(apply_version_actions)
+
+    @action(detail=True, methods=["post"])
+    def allocate_from_positions(
+        self, request: Request, pk: str | None = None
+    ) -> Response:
+        return self._apply(allocate_from_position)
+
+    @action(detail=True, methods=["post"])
+    def reset_portfolio_to_value(
+        self, request: Request, pk: str | None = None
+    ) -> Response:
+        return self._apply(reset_portfolio_to_value)
+
+
+class FundVersionAllocationViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
+    viewsets.GenericViewSet,
+):
+    """
+    Edit confidence and share actions for one fund position.
+    """
+
+    serializer_class = FundVersionAllocationSerializer
+    permission_classes = [IsAuthenticated]
+
+    @override
+    def get_queryset(self) -> QuerySet[FundVersionAllocation]:
+        queryset = (
+            FundVersionAllocation.objects.filter(version__fund__owner=self.request.user)
+            .select_related("ticker", "version", "version__fund")
+            .prefetch_related(*FundVersionAllocation.Prefetch.PositionValue)
+            .order_by("-shares")
+        )
+        return filter_uuid(queryset, self.request, "version")
+
+
+class PortfolioViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    viewsets.GenericViewSet,
+):
+    """
+    Read portfolios and run the weekly portfolio actions.
+    """
+
+    serializer_class = PortfolioSerializer
+    permission_classes = [IsAuthenticated]
+
+    @override
+    def get_queryset(self) -> QuerySet[Portfolio]:
+        return (
+            Portfolio.objects.filter(owner=self.request.user)
+            .prefetch_related(
+                *(
+                    Portfolio.Prefetch.AvailableCash
+                    | Portfolio.Prefetch.PositionValue
+                    | prefetch("holding_accounts")
+                    | prefetch("funds")
+                )
+            )
+            .order_by("name")
+        )
+
+    @action(detail=True, methods=["post"])
+    def update_tickers(self, request: Request, pk: str | None = None) -> Response:
+        portfolio = self.get_object()
+        update_tickers(portfolio)
+        return Response({"detail": "queued"}, status=status.HTTP_202_ACCEPTED)
+
+    @action(detail=True, methods=["post"])
+    def sync_performance(self, request: Request, pk: str | None = None) -> Response:
+        portfolio = self.get_object()
+        job = sync_performance_weeks.delay(portfolio)
+        return Response(
+            {"detail": "queued", "job_id": job.id},
+            status=status.HTTP_202_ACCEPTED,
+        )
+
+    @action(detail=True, methods=["post"])
+    def create_new_versions(self, request: Request, pk: str | None = None) -> Response:
+        portfolio = self.get_object()
+        version = create_new_versions(portfolio)
+        version = (
+            PortfolioVersion.objects.filter(pk=version.pk)
+            .prefetch_related(
+                *(
+                    prefetch("portfolio", Portfolio.Prefetch.AvailableCash)
+                    | prefetch(
+                        "fund_versions",
+                        FundVersion.Prefetch.PositionValue
+                        | FundVersion.Prefetch.PositionPercentage,
+                    )
+                    | prefetch("fund_versions", "fund")
+                )
+            )
+            .get()
+        )
+        serializer = PortfolioVersionSerializer(
+            version,
+            context=self.get_serializer_context(),
+        )
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+class PortfolioVersionViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    viewsets.GenericViewSet,
+):
+    """
+    Portfolio versions, including the previous version's results.
+    """
+
+    serializer_class = PortfolioVersionSerializer
+    permission_classes = [IsAuthenticated]
+
+    @override
+    def get_queryset(self) -> QuerySet[PortfolioVersion]:
+        queryset = (
+            PortfolioVersion.objects.filter(portfolio__owner=self.request.user)
+            .select_related("portfolio", "parent")
+            .prefetch_related(
+                *(
+                    prefetch("portfolio", Portfolio.Prefetch.AvailableCash)
+                    | prefetch(
+                        "fund_versions",
+                        FundVersion.Prefetch.PositionValue
+                        | FundVersion.Prefetch.PositionPercentage,
+                    )
+                    | prefetch("fund_versions", "fund")
+                )
+            )
+        )
+        queryset = filter_uuid(queryset, self.request, "portfolio")
+        return filter_bool(queryset, self.request, "active")
+
+
+class PortfolioWeekViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    viewsets.GenericViewSet,
+):
+    """
+    Weekly portfolio performance.
+    """
+
+    serializer_class = PortfolioWeekSerializer
+    permission_classes = [IsAuthenticated]
+
+    @override
+    def get_queryset(self) -> QuerySet[PortfolioWeek]:
+        queryset = PortfolioWeek.objects.filter(
+            portfolio__owner=self.request.user,
+        ).select_related("portfolio")
+        return filter_uuid(queryset, self.request, "portfolio")
+
+
 def register_routes(router: BaseRouter):
     router.register(r"funds", FundViewSet, basename="fund")
+    router.register(r"fund_versions", FundVersionViewSet, basename="fundversion")
+    router.register(
+        r"fund_version_allocations",
+        FundVersionAllocationViewSet,
+        basename="fundversionallocation",
+    )
+    router.register(r"portfolios", PortfolioViewSet, basename="portfolio")
+    router.register(
+        r"portfolio_versions",
+        PortfolioVersionViewSet,
+        basename="portfolioversion",
+    )
+    router.register(r"portfolio_weeks", PortfolioWeekViewSet, basename="portfolioweek")

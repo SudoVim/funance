@@ -1,0 +1,287 @@
+import datetime
+from decimal import Decimal
+from unittest.mock import patch
+
+from django.test import TestCase
+from knox.models import AuthToken
+from rest_framework.test import APIRequestFactory, force_authenticate
+
+from accounts.models import Account
+from funds.api import (
+    FundVersionAllocationViewSet,
+    FundVersionViewSet,
+    PortfolioVersionViewSet,
+    PortfolioViewSet,
+    PortfolioWeekViewSet,
+)
+from funds.models import Fund, FundVersion, FundVersionAllocation
+from funds.portfolio.models import Portfolio, PortfolioVersion, PortfolioWeek
+from holdings.models import HoldingAccount, HoldingAccountCash
+from tickers.models import Ticker
+
+
+class PortfolioWorkflowTestCase(TestCase):
+    def setUp(self):
+        self.account = Account.objects.create(
+            username="GGreggs",
+            first_name="Greg",
+            last_name="Greggs",
+            email="ggreggs@example.com",
+        )
+        self.token, _ = AuthToken.objects.create(
+            self.account, datetime.timedelta(hours=10)
+        )
+        self.other = Account.objects.create(
+            username="SSteves",
+            first_name="Steve",
+            last_name="Steves",
+            email="ssteves@example.com",
+        )
+        self.factory = APIRequestFactory()
+        self.portfolio = Portfolio.objects.create(owner=self.account, name="Main")
+        self.holding_account = HoldingAccount.objects.create(
+            owner=self.account,
+            portfolio=self.portfolio,
+            name="Fidelity",
+            number="111",
+        )
+        HoldingAccountCash.objects.create(
+            holding_account=self.holding_account,
+            name="Core",
+            total=Decimal("100.0000"),
+        )
+        self.fund = Fund.objects.create(
+            owner=self.account,
+            portfolio=self.portfolio,
+            name="Growth",
+        )
+        self.fund_version = FundVersion.objects.create(
+            fund=self.fund,
+            active=True,
+            portfolio_shares=1000,
+            shares=1000,
+            version_action=FundVersion.VersionAction.ADD,
+            modify_shares=25,
+        )
+        self.fund.active_version = self.fund_version
+        self.fund.save(update_fields=["active_version"])
+        self.ticker = Ticker.objects.create(symbol="AAPL", current_price=Decimal("10"))
+        self.allocation = FundVersionAllocation.objects.create(
+            version=self.fund_version,
+            ticker=self.ticker,
+            shares=100,
+            weekly_confidence=10,
+            monthly_confidence=20,
+            quarterly_confidence=30,
+        )
+        self.previous_version = PortfolioVersion.objects.create(
+            portfolio=self.portfolio,
+            active=True,
+            shares=10000,
+            start_cash=Decimal("100"),
+            start_value=Decimal("500"),
+        )
+        self.fund_version.portfolio_version = self.previous_version
+        self.fund_version.save(update_fields=["portfolio_version"])
+        self.portfolio.active_version = self.previous_version
+        self.portfolio.save(update_fields=["active_version"])
+
+    def authenticate(self, request):
+        force_authenticate(request, self.account, self.token)
+
+
+class PortfolioAPITests(PortfolioWorkflowTestCase):
+    def test_unauthed(self):
+        request = self.factory.get("/api/v1/portfolios")
+        response = PortfolioViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(401, response.status_code)
+
+    def test_list_is_limited_to_the_owner(self):
+        Portfolio.objects.create(owner=self.other, name="Hidden")
+        request = self.factory.get("/api/v1/portfolios")
+        self.authenticate(request)
+        response = PortfolioViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(1, response.data["count"])
+        row = response.data["results"][0]
+        self.assertEqual("Main", row["name"])
+        self.assertEqual(str(self.previous_version.pk), row["active_version"])
+        self.assertEqual([str(self.holding_account.pk)], row["holding_accounts"])
+        self.assertEqual([str(self.fund.pk)], row["funds"])
+        self.assertEqual("100.0000", row["available_cash"])
+
+    @patch("funds.api.sync_performance_weeks")
+    def test_sync_performance_queues_the_portfolio(self, job):
+        job.delay.return_value.id = "week-job"
+        request = self.factory.post(
+            f"/api/v1/portfolios/{self.portfolio.pk}/sync_performance"
+        )
+        self.authenticate(request)
+        response = PortfolioViewSet.as_view({"post": "sync_performance"})(
+            request, pk=self.portfolio.pk
+        )
+        self.assertEqual(202, response.status_code)
+        self.assertEqual({"detail": "queued", "job_id": "week-job"}, response.data)
+        job.delay.assert_called_once_with(self.portfolio)
+
+    @patch("funds.api.update_tickers")
+    def test_update_tickers_uses_the_portfolio_job(self, update_tickers):
+        request = self.factory.post(
+            f"/api/v1/portfolios/{self.portfolio.pk}/update_tickers"
+        )
+        self.authenticate(request)
+        response = PortfolioViewSet.as_view({"post": "update_tickers"})(
+            request, pk=self.portfolio.pk
+        )
+        self.assertEqual(202, response.status_code)
+        self.assertEqual({"detail": "queued"}, response.data)
+        update_tickers.assert_called_once_with(self.portfolio)
+
+    def test_create_new_versions_snapshots_the_previous_version(self):
+        request = self.factory.post(
+            f"/api/v1/portfolios/{self.portfolio.pk}/create_new_versions"
+        )
+        self.authenticate(request)
+        response = PortfolioViewSet.as_view({"post": "create_new_versions"})(
+            request, pk=self.portfolio.pk
+        )
+        self.assertEqual(201, response.status_code)
+        self.assertTrue(response.data["active"])
+        self.assertEqual(str(self.previous_version.pk), response.data["parent"])
+        self.assertEqual(1, len(response.data["fund_versions"]))
+        self.assertEqual("Growth", response.data["fund_versions"][0]["fund_name"])
+
+        self.portfolio.refresh_from_db()
+        self.previous_version.refresh_from_db()
+        self.fund.refresh_from_db()
+        self.assertEqual(str(self.portfolio.active_version_id), response.data["id"])
+        self.assertFalse(self.previous_version.active)
+        self.assertIsNotNone(self.previous_version.ended_at)
+        self.assertNotEqual(self.fund.active_version_id, self.fund_version.pk)
+
+    def test_previous_version_and_weeks_are_readable(self):
+        PortfolioWeek.objects.create(
+            portfolio=self.portfolio,
+            date=datetime.date(2026, 11, 30),
+            sale_profit=Decimal("1.50000000"),
+            sale_interest=Decimal("0.01000000"),
+            generation_profit=Decimal("0.50000000"),
+            net_cost_basis=Decimal("10.00000000"),
+        )
+        hidden = Portfolio.objects.create(owner=self.other, name="Hidden")
+        PortfolioWeek.objects.create(
+            portfolio=hidden,
+            date=datetime.date(2026, 11, 30),
+            sale_profit=Decimal("9"),
+        )
+
+        request = self.factory.get(
+            "/api/v1/portfolio_versions",
+            {"portfolio": str(self.portfolio.pk), "active": "true"},
+        )
+        self.authenticate(request)
+        response = PortfolioVersionViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(1, response.data["count"])
+        self.assertEqual(
+            str(self.previous_version.pk), response.data["results"][0]["id"]
+        )
+        self.assertEqual("500.00000000", response.data["results"][0]["start_value"])
+
+        request = self.factory.get(
+            "/api/v1/portfolio_weeks",
+            {"portfolio": str(self.portfolio.pk)},
+        )
+        self.authenticate(request)
+        response = PortfolioWeekViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(1, response.data["count"])
+        self.assertEqual("2026-11-30", response.data["results"][0]["date"])
+        self.assertEqual("2.00000000", response.data["results"][0]["total_profit"])
+
+    def test_invalid_active_filter(self):
+        request = self.factory.get(
+            "/api/v1/portfolio_versions",
+            {"active": "maybe"},
+        )
+        self.authenticate(request)
+        response = PortfolioVersionViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(400, response.status_code)
+        self.assertIn("active", response.data)
+
+
+class FundVersionAPITests(PortfolioWorkflowTestCase):
+    def test_update_confidence_and_apply_share_action(self):
+        request = self.factory.patch(
+            f"/api/v1/fund_version_allocations/{self.allocation.pk}",
+            {
+                "weekly_confidence": 80,
+                "monthly_confidence": 60,
+                "quarterly_confidence": 40,
+                "version_action": FundVersionAllocation.VersionAction.BUY,
+                "modify_shares": 3,
+            },
+        )
+        self.authenticate(request)
+        response = FundVersionAllocationViewSet.as_view({"patch": "partial_update"})(
+            request, pk=self.allocation.pk
+        )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(80, response.data["weekly_confidence"])
+        self.assertEqual(60, response.data["monthly_confidence"])
+        self.assertEqual(40, response.data["quarterly_confidence"])
+        self.assertEqual("BUY", response.data["version_action"])
+        self.assertEqual(3, response.data["modify_shares"])
+        self.assertEqual("AAPL", response.data["ticker"])
+
+        request = self.factory.post(
+            f"/api/v1/fund_versions/{self.fund_version.pk}/apply_portfolio_share_action"
+        )
+        self.authenticate(request)
+        response = FundVersionViewSet.as_view({"post": "apply_portfolio_share_action"})(
+            request, pk=self.fund_version.pk
+        )
+        self.assertEqual(200, response.status_code)
+        self.fund_version.refresh_from_db()
+        self.assertEqual(1025, self.fund_version.portfolio_shares)
+        self.assertEqual(1025, response.data["portfolio_shares"])
+        self.assertEqual(80, response.data["allocations"][0]["weekly_confidence"])
+
+    def test_cannot_edit_another_users_allocation(self):
+        other_portfolio = Portfolio.objects.create(owner=self.other, name="Hidden")
+        other_fund = Fund.objects.create(
+            owner=self.other,
+            portfolio=other_portfolio,
+            name="Hidden",
+        )
+        other_version = FundVersion.objects.create(fund=other_fund, active=True)
+        other_allocation = FundVersionAllocation.objects.create(
+            version=other_version,
+            ticker=self.ticker,
+            weekly_confidence=1,
+        )
+        request = self.factory.patch(
+            f"/api/v1/fund_version_allocations/{other_allocation.pk}",
+            {"weekly_confidence": 99},
+        )
+        self.authenticate(request)
+        response = FundVersionAllocationViewSet.as_view({"patch": "partial_update"})(
+            request, pk=other_allocation.pk
+        )
+        self.assertEqual(404, response.status_code)
+        other_allocation.refresh_from_db()
+        self.assertEqual(1, other_allocation.weekly_confidence)
+
+    def test_list_fund_versions_for_the_portfolio_version(self):
+        request = self.factory.get(
+            "/api/v1/fund_versions",
+            {
+                "portfolio_version": str(self.previous_version.pk),
+                "active": "true",
+            },
+        )
+        self.authenticate(request)
+        response = FundVersionViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(1, response.data["count"])
+        self.assertEqual("Growth", response.data["results"][0]["fund_name"])
+        self.assertEqual("ADD", response.data["results"][0]["version_action"])

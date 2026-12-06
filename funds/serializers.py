@@ -1,16 +1,383 @@
-from rest_framework import serializers
+import decimal
+from typing import Any, cast
 
-from .models import Fund
+from rest_framework import serializers
+from typing_extensions import override
+
+from api.fields import RelatedIdField
+from funds.models import Fund, FundVersion, FundVersionAllocation
+from funds.portfolio.models import Portfolio, PortfolioVersion, PortfolioWeek
+
+
+class SafeDecimalField(serializers.DecimalField):
+    @override
+    def get_attribute(self, instance: Any) -> Any:
+        try:
+            return super().get_attribute(instance)
+        except (AssertionError, TypeError, ZeroDivisionError, decimal.InvalidOperation):
+            return None
+
+
+class SafeIntegerField(serializers.IntegerField):
+    @override
+    def get_attribute(self, instance: Any) -> Any:
+        try:
+            return super().get_attribute(instance)
+        except (AssertionError, TypeError, ZeroDivisionError, decimal.InvalidOperation):
+            return None
+
+
+def safe_decimal(decimal_places: int = 8) -> SafeDecimalField:
+    return cast(
+        SafeDecimalField,
+        SafeDecimalField(
+            max_digits=32,
+            decimal_places=decimal_places,
+            read_only=True,
+            allow_null=True,
+        ),
+    )
+
+
+def safe_integer() -> SafeIntegerField:
+    return cast(
+        SafeIntegerField,
+        SafeIntegerField(read_only=True, allow_null=True),
+    )
 
 
 class FundSerializer(serializers.HyperlinkedModelSerializer):
+    serializer_related_field = RelatedIdField
+    position_value = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    portfolio_shares = serializers.IntegerField(read_only=True)
+    budget = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    budget_delta = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+
     class Meta:
         model = Fund
         fields = [
             "id",
             "name",
-            "shares",
+            "portfolio",
+            "active_version",
+            "position_value",
+            "portfolio_shares",
+            "budget",
+            "budget_delta",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "created_at", "updated_at"]
+        read_only_fields = [
+            "id",
+            "portfolio",
+            "active_version",
+            "position_value",
+            "portfolio_shares",
+            "budget",
+            "budget_delta",
+            "created_at",
+            "updated_at",
+        ]
+
+
+class FundVersionAllocationSerializer(serializers.ModelSerializer):
+    serializer_related_field = RelatedIdField
+    current_price = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+        allow_null=True,
+        source="ticker.current_price",
+    )
+    position_shares = serializers.IntegerField(read_only=True)
+    position_value = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    position_percentage = safe_decimal()
+    budget = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    budget_delta = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    budget_delta_shares = safe_decimal(decimal_places=2)
+    position_confidence_percentage = safe_decimal()
+    suggested_shares = safe_integer()
+    suggested_change = safe_decimal()
+
+    class Meta:
+        model = FundVersionAllocation
+        fields = [
+            "id",
+            "version",
+            "ticker",
+            "current_price",
+            "weekly_confidence",
+            "monthly_confidence",
+            "quarterly_confidence",
+            "shares",
+            "version_action",
+            "modify_shares",
+            "position_shares",
+            "position_value",
+            "position_percentage",
+            "budget",
+            "budget_delta",
+            "budget_delta_shares",
+            "position_confidence_percentage",
+            "suggested_shares",
+            "suggested_change",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "version",
+            "ticker",
+            "created_at",
+            "updated_at",
+        ]
+
+
+class FundVersionSerializer(serializers.ModelSerializer):
+    serializer_related_field = RelatedIdField
+    fund_name = serializers.CharField(source="fund.name", read_only=True)
+    position_value = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    position_percentage = safe_decimal()
+    budget = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    budget_delta = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    confidence_percentage = safe_decimal()
+    remaining_shares = serializers.SerializerMethodField()
+    suggested_portfolio_shares = safe_integer()
+    suggested_portfolio_change = safe_integer()
+    suggested_portfolio_change_percent = safe_decimal()
+    suggested_portfolio_change_value = safe_decimal()
+    allocations = FundVersionAllocationSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = FundVersion
+        fields = [
+            "id",
+            "fund",
+            "fund_name",
+            "parent",
+            "portfolio_version",
+            "active",
+            "shares",
+            "portfolio_shares",
+            "portfolio_modifier",
+            "confidence_shift_percentage",
+            "version_action",
+            "modify_shares",
+            "start_value",
+            "end_value",
+            "position_value",
+            "position_percentage",
+            "budget",
+            "budget_delta",
+            "confidence_percentage",
+            "remaining_shares",
+            "suggested_portfolio_shares",
+            "suggested_portfolio_change",
+            "suggested_portfolio_change_percent",
+            "suggested_portfolio_change_value",
+            "allocations",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "fund",
+            "parent",
+            "portfolio_version",
+            "active",
+            "start_value",
+            "end_value",
+            "created_at",
+            "updated_at",
+        ]
+
+    def get_remaining_shares(self, obj: FundVersion) -> int:
+        return obj.shares - sum(
+            allocation.shares for allocation in obj.allocations.all()
+        )
+
+
+class PortfolioFundVersionSerializer(serializers.ModelSerializer):
+    serializer_related_field = RelatedIdField
+    fund_name = serializers.CharField(source="fund.name", read_only=True)
+    position_value = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    budget = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    budget_delta = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    suggested_portfolio_shares = safe_integer()
+    suggested_portfolio_change = safe_integer()
+
+    class Meta:
+        model = FundVersion
+        fields = [
+            "id",
+            "fund",
+            "fund_name",
+            "active",
+            "portfolio_shares",
+            "version_action",
+            "modify_shares",
+            "start_value",
+            "end_value",
+            "position_value",
+            "budget",
+            "budget_delta",
+            "suggested_portfolio_shares",
+            "suggested_portfolio_change",
+        ]
+
+
+class PortfolioVersionSerializer(serializers.ModelSerializer):
+    serializer_related_field = RelatedIdField
+    change = safe_decimal()
+    change_percent = safe_decimal()
+    current_cash = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    current_value = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    fund_versions = PortfolioFundVersionSerializer(many=True, read_only=True)
+
+    class Meta:
+        model = PortfolioVersion
+        fields = [
+            "id",
+            "portfolio",
+            "parent",
+            "active",
+            "started_at",
+            "ended_at",
+            "shares",
+            "confidence_shift_percentage",
+            "start_cash",
+            "start_value",
+            "end_cash",
+            "end_value",
+            "current_cash",
+            "current_value",
+            "change",
+            "change_percent",
+            "fund_versions",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+
+class PortfolioWeekSerializer(serializers.ModelSerializer):
+    serializer_related_field = RelatedIdField
+    total_profit = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+        allow_null=True,
+    )
+
+    class Meta:
+        model = PortfolioWeek
+        fields = [
+            "id",
+            "portfolio",
+            "date",
+            "sale_profit",
+            "sale_interest",
+            "generation_profit",
+            "total_profit",
+            "net_cost_basis",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+
+class PortfolioSerializer(serializers.ModelSerializer):
+    serializer_related_field = RelatedIdField
+    available_cash = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=4,
+        read_only=True,
+    )
+    position_value = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    total_value = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    cash_percent = safe_decimal()
+    cash_shares = serializers.IntegerField(read_only=True)
+
+    class Meta:
+        model = Portfolio
+        fields = [
+            "id",
+            "name",
+            "shares",
+            "confidence_shift_percentage",
+            "active_version",
+            "holding_accounts",
+            "funds",
+            "available_cash",
+            "position_value",
+            "total_value",
+            "cash_percent",
+            "cash_shares",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
