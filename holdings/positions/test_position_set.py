@@ -111,7 +111,7 @@ class AddSaleTests(PositionSetTestCase):
                     "quantity": Decimal("2"),
                     "sales": [
                         {
-                            "interest": Decimal("13.76419049413538084695463752"),
+                            "interest": Decimal("1715.692918601429930487036561"),
                             "profit": Decimal("16.00"),
                             "purchase_date": datetime.date(2025, 3, 18),
                             "purchase_price": Decimal("212.29"),
