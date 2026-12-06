@@ -93,10 +93,11 @@ class HoldingAccountDocumentViewSet(
     mixins.CreateModelMixin,
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
     viewsets.GenericViewSet,
 ):
     """
-    Upload and list brokerage documents, including Fidelity activity CSVs.
+    Upload, replace, and list brokerage documents, including Fidelity activity CSVs.
     """
 
     serializer_class = HoldingAccountDocumentSerializer
