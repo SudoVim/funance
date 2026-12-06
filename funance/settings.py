@@ -88,6 +88,11 @@ CORS_ALLOWED_ORIGINS = [
     "http://localhost:3001",
     "http://localhost:5173",
 ]
+# Vite uses the next free port, and it is opened as localhost or 127.0.0.1.
+CORS_ALLOWED_ORIGIN_REGEXES = [
+    r"^http://localhost:\d+$",
+    r"^http://127\.0\.0\.1:\d+$",
+]
 
 ROOT_URLCONF = "funance.urls"
 
