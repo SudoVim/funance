@@ -19,6 +19,10 @@ from holdings.positions.position import (
 from holdings.positions.position_set import PositionSet
 from holdings.positions.sale_list import SaleList
 
+# Settlement words Fidelity wraps at the end of an action, not tickers.
+_SETTLEMENT_LABELS = frozenset({"CASH", "MARGIN"})
+_TRAILING_GROUP = re.compile(r"\s*\(([^)]*)\)\s*$")
+
 
 class StatementParser:
     """
@@ -274,6 +278,11 @@ class ActivityParser:
             _ = self.add_fee(positions, row)
             return
 
+        # Worthless rights expirations. The matching $0 distribution is skipped
+        # because it never becomes a position with buy lots.
+        if action.startswith("EXPIRED"):
+            return
+
         raise AssertionError(f"Unknown action: {action}")
 
     @staticmethod
@@ -291,6 +300,32 @@ class ActivityParser:
         Apply any aliases to the given *symbol*.
         """
         return self.aliases.get(symbol, symbol)
+
+    def row_symbol(self, row: dict[str, str]) -> str:
+        """
+        Aliased symbol for this activity row.
+
+        Some exports leave Symbol blank and put the CUSIP in the action, as in
+        ``YOU SOLD 714236106 (Cash)``.
+        """
+        symbol = (row.get("Symbol") or "").strip()
+        if symbol:
+            return self.apply_alias(symbol)
+
+        action = (row.get("Action") or "").strip()
+        while True:
+            match = _TRAILING_GROUP.search(action)
+            if match is None:
+                break
+            inner = match.group(1).strip()
+            action = action[: match.start()].strip()
+            if inner and " " not in inner and inner.upper() not in _SETTLEMENT_LABELS:
+                return self.apply_alias(inner)
+
+        parts = action.split()
+        if not parts:
+            return ""
+        return self.apply_alias(parts[-1])
 
     def add_cash_interest(
         self, positions: PositionSet, row: dict[str, str]
@@ -312,7 +347,7 @@ class ActivityParser:
         Add long term capital gain generation from the given *row*.
         """
         return positions.add_generation(
-            self.apply_alias(row["Symbol"].strip()),
+            self.row_symbol(row),
             self.parse_date(row["Run Date"].strip()),
             "long-term-cap-gain",
             Decimal(row["Amount"].strip()),
@@ -325,7 +360,7 @@ class ActivityParser:
         Add short term capital gain generation from the given *row*.
         """
         return positions.add_generation(
-            self.apply_alias(row["Symbol"].strip()),
+            self.row_symbol(row),
             self.parse_date(row["Run Date"].strip()),
             "short-term-cap-gain",
             Decimal(row["Amount"].strip()),
@@ -338,7 +373,7 @@ class ActivityParser:
         Add dividend generation from the given *row*.
         """
         return positions.add_generation(
-            self.apply_alias(row["Symbol"].strip()),
+            self.row_symbol(row),
             self.parse_date(row["Run Date"].strip()),
             "dividend",
             Decimal(row["Amount"].strip()),
@@ -351,7 +386,7 @@ class ActivityParser:
         Add interest generation from the given *row*.
         """
         return positions.add_generation(
-            self.apply_alias(row["Symbol"].strip()),
+            self.row_symbol(row),
             self.parse_date(row["Run Date"].strip()),
             "interest",
             Decimal(row["Amount"].strip()),
@@ -365,7 +400,7 @@ class ActivityParser:
         that generated it.
         """
         return positions.add_buy(
-            self.apply_alias(row["Symbol"].strip()),
+            self.row_symbol(row),
             self.parse_date(row["Run Date"].strip()),
             Decimal(row["Quantity"].strip()),
             Decimal(row["Price"].strip()),
@@ -384,7 +419,7 @@ class ActivityParser:
             quantity /= 100
 
         return positions.add_buy(
-            self.apply_alias(row["Symbol"].strip()),
+            self.row_symbol(row),
             self.parse_date(row["Run Date"].strip()),
             quantity,
             price,
@@ -400,7 +435,7 @@ class ActivityParser:
         quantity = Decimal(row["Quantity"].strip())
 
         return positions.add_buy(
-            self.apply_alias(row["Symbol"].strip()),
+            self.row_symbol(row),
             self.parse_date(row["Run Date"].strip()),
             quantity,
             price,
@@ -411,7 +446,7 @@ class ActivityParser:
         Add a sale
         """
         return positions.add_sale(
-            self.apply_alias(row["Symbol"].strip()),
+            self.row_symbol(row),
             self.parse_date(row["Run Date"].strip()),
             Decimal(row["Quantity"].strip()) * -1,
             Decimal(row["Price"].strip()),
@@ -424,7 +459,7 @@ class ActivityParser:
         Add a sale
         """
         return positions.add_sale(
-            self.apply_alias(row["Symbol"].strip()),
+            self.row_symbol(row),
             self.parse_date(row["Run Date"].strip()),
             Decimal(row["Quantity"].strip()) * -1,
             Decimal(row["Price ($)"].strip()),
@@ -456,7 +491,7 @@ class ActivityParser:
         """
         Add a reverse split.
         """
-        symbol = self.apply_alias(row["Symbol"].strip())
+        symbol = self.row_symbol(row)
         from_symbol = row["Action"].strip().split("#")[0].split()[-1]
         positions.add_split(from_symbol, symbol, Decimal(row["Quantity"].strip()))
 
@@ -464,7 +499,7 @@ class ActivityParser:
         """
         Add a merger split.
         """
-        symbol = self.apply_alias(row["Symbol"].strip())
+        symbol = self.row_symbol(row)
         from_symbol = self.apply_alias(row["Action"].strip().split("#")[0].split()[-1])
         positions.add_split(from_symbol, symbol, Decimal(row["Quantity"].strip()))
 
@@ -474,7 +509,7 @@ class ActivityParser:
         """
         Add a reverse split payout (not enough shares to reverse split)
         """
-        symbol = self.apply_alias(row["Symbol"].strip())
+        symbol = self.row_symbol(row)
         if symbol not in positions:
             return None, SaleList()
 
@@ -503,7 +538,7 @@ class ActivityParser:
 
         price = Decimal(price_raw)
         return positions.add_sale(
-            self.apply_alias(row["Symbol"].strip()),
+            self.row_symbol(row),
             self.parse_date(row["Run Date"].strip()),
             Decimal(row["Quantity"].strip()) * -1,
             price,
@@ -524,7 +559,7 @@ class ActivityParser:
             quantity /= 100
 
         return positions.add_sale(
-            self.apply_alias(row["Symbol"].strip()),
+            self.row_symbol(row),
             self.parse_date(row["Run Date"].strip()),
             quantity * -1,
             price,
@@ -536,9 +571,14 @@ class ActivityParser:
         """
         Add a distribution
         """
-        return positions.add_distribution(
-            self.apply_alias(row["Symbol"].strip()), Decimal(row["Quantity"].strip())
-        )
+        symbol = self.row_symbol(row)
+        amount = Decimal((row.get("Amount") or "0").strip() or "0")
+        # A $0 distribution of a symbol we do not hold (rights that later
+        # expire) has no buy lots to attach to.
+        if symbol not in positions and amount == 0:
+            return None
+
+        return positions.add_distribution(symbol, Decimal(row["Quantity"].strip()))
 
     def add_royalty_payment(
         self, positions: PositionSet, row: dict[str, str]
@@ -547,7 +587,7 @@ class ActivityParser:
         Add a royalty payment
         """
         return positions.add_generation(
-            self.apply_alias(row["Symbol"].strip()),
+            self.row_symbol(row),
             self.parse_date(row["Run Date"].strip()),
             "royalty-payment",
             Decimal(row["Amount"].strip()),
@@ -560,7 +600,7 @@ class ActivityParser:
         Add a return of capital
         """
         return positions.add_generation(
-            self.apply_alias(row["Symbol"].strip()),
+            self.row_symbol(row),
             self.parse_date(row["Run Date"].strip()),
             "return-of-capital",
             Decimal(row["Amount"].strip()),
@@ -573,7 +613,7 @@ class ActivityParser:
         Add foreign tax payment
         """
         return positions.add_generation(
-            self.apply_alias(row["Symbol"].strip()),
+            self.row_symbol(row),
             self.parse_date(row["Run Date"].strip()),
             "foreign-tax",
             Decimal(row["Amount"].strip()),
@@ -586,7 +626,7 @@ class ActivityParser:
         Add a fee
         """
         return positions.add_generation(
-            self.apply_alias(row["Symbol"].strip()),
+            self.row_symbol(row),
             self.parse_date(row["Run Date"].strip()),
             "foreign-tax",
             Decimal(row["Amount"].strip()),
