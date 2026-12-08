@@ -305,6 +305,7 @@ class FundVersionInline(DHModelTabularInline[FundVersion]):
         "change_percent|percent",
         "change|dollars",
         "portfolio_shares",
+        "confidence_percentage|percent",
         "version_action",
         "modify_shares",
     )
@@ -316,6 +317,7 @@ class FundVersionInline(DHModelTabularInline[FundVersion]):
         "budget_percent|percent",
         "change_percent|percent",
         "change|dollars",
+        "confidence_percentage|percent",
     )
     extra = 0
     show_change_link = True
