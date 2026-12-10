@@ -154,6 +154,14 @@ class Portfolio(models.Model):
         return Decimal(sum(iterate_position_value()))
 
     @cached_property
+    def cost_basis(self) -> Decimal:
+        def iterate_cost():
+            for fund in self.funds.all():
+                yield fund.cost_basis
+
+        return Decimal(sum(iterate_cost()))
+
+    @cached_property
     def all_confidence(self) -> list[Decimal]:
         def iterate_confidence():
             for fund in self.funds.all():

@@ -67,6 +67,12 @@ class Fund(models.Model):
         return self.active_version.position_value
 
     @property
+    def cost_basis(self) -> Decimal:
+        if self.active_version is None:
+            return Decimal("0")
+        return self.active_version.cost_basis
+
+    @property
     def position_percentage(self) -> Decimal:
         if self.active_version is None:
             return Decimal("0")
@@ -261,6 +267,24 @@ class FundVersion(models.Model):
                     yield position.value
 
         return Decimal(sum(iterate_positions()))
+
+    @cached_property
+    def cost_basis(self) -> Decimal:
+        def iterate_cost():
+            if self.fund.portfolio is None:
+                return
+            for holding_account in self.fund.portfolio.holding_accounts.all():
+                for (
+                    ticker_symbol,
+                    position,
+                ) in holding_account.positions_by_ticker.items():
+                    if ticker_symbol not in self.ticker_set:
+                        continue
+                    if position.cost_basis is None:
+                        continue
+                    yield position.cost_basis
+
+        return Decimal(sum(iterate_cost()))
 
     @property
     def position_percentage(self) -> Decimal:
@@ -474,6 +498,16 @@ class FundVersionAllocation(models.Model):
                 yield position.value
 
         return Decimal(sum(iterate_positions()))
+
+    @cached_property
+    def cost_basis(self) -> Decimal:
+        def iterate_cost():
+            for position in self.positions:
+                if position.cost_basis is None:
+                    continue
+                yield position.cost_basis
+
+        return Decimal(sum(iterate_cost()))
 
     @property
     def position_percentage(self) -> Decimal:

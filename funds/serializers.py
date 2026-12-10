@@ -233,6 +233,31 @@ class FundVersionSerializer(serializers.ModelSerializer):
         )
 
 
+class PortfolioAllocationValueSerializer(serializers.ModelSerializer):
+    ticker_symbol = serializers.CharField(source="ticker.symbol", read_only=True)
+    position_value = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    cost_basis = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+
+    class Meta:
+        model = FundVersionAllocation
+        fields = [
+            "ticker_symbol",
+            "start_value",
+            "end_value",
+            "position_value",
+            "cost_basis",
+        ]
+        read_only_fields = fields
+
+
 class PortfolioFundVersionSerializer(serializers.ModelSerializer):
     serializer_related_field = RelatedIdField
     fund_name = serializers.CharField(source="fund.name", read_only=True)
@@ -241,6 +266,12 @@ class PortfolioFundVersionSerializer(serializers.ModelSerializer):
         decimal_places=8,
         read_only=True,
     )
+    cost_basis = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    allocations = PortfolioAllocationValueSerializer(many=True, read_only=True)
     budget = serializers.DecimalField(
         max_digits=32,
         decimal_places=8,
@@ -267,10 +298,12 @@ class PortfolioFundVersionSerializer(serializers.ModelSerializer):
             "start_value",
             "end_value",
             "position_value",
+            "cost_basis",
             "budget",
             "budget_delta",
             "suggested_portfolio_shares",
             "suggested_portfolio_change",
+            "allocations",
         ]
 
 
@@ -354,6 +387,11 @@ class PortfolioSerializer(serializers.ModelSerializer):
         decimal_places=8,
         read_only=True,
     )
+    cost_basis = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
     total_value = serializers.DecimalField(
         max_digits=32,
         decimal_places=8,
@@ -374,6 +412,7 @@ class PortfolioSerializer(serializers.ModelSerializer):
             "funds",
             "available_cash",
             "position_value",
+            "cost_basis",
             "total_value",
             "cash_percent",
             "cash_shares",

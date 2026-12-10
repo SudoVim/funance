@@ -2,6 +2,7 @@ from collections.abc import Callable
 
 from django.db.models import QuerySet
 from rest_framework import mixins, status, viewsets
+from rest_framework.exceptions import NotFound
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
@@ -14,6 +15,8 @@ from api.query import filter_bool, filter_uuid
 from django_helpers.prefetch import prefetch
 from funds.funds import allocate_from_position, reset_portfolio_to_value
 from funds.models import Fund, FundVersion, FundVersionAllocation
+from funds.portfolio.available_interest import portfolio_interest, ticker_interest
+from funds.portfolio.fund_activity import fund_activity as fund_activity_payload
 from funds.portfolio.models import Portfolio, PortfolioVersion, PortfolioWeek
 from funds.portfolio.performance import sync_performance_weeks
 from funds.portfolio.portfolio import create_new_versions, update_tickers
@@ -222,6 +225,79 @@ class PortfolioViewSet(
             context=self.get_serializer_context(),
         )
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["get"], url_path="available_interest")
+    def available_interest(self, request: Request, pk: str | None = None) -> Response:
+        """
+        Value-weighted interest of lots that are still held, for the portfolio
+        and for each fund's current tickers.
+        """
+        return Response(portfolio_interest(self.get_object()))
+
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path=r"funds/(?P<fund_id>[^/.]+)/activity",
+    )
+    def fund_activity(
+        self,
+        request: Request,
+        pk: str | None = None,
+        fund_id: str | None = None,
+    ) -> Response:
+        """
+        Lifetime purchases, sales, and dividends for one fund's current tickers.
+        """
+        if fund_id is None:
+            raise NotFound()
+        activity = fund_activity_payload(self.get_object(), fund_id)
+        if activity is None:
+            raise NotFound()
+        return Response(activity)
+
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path=r"funds/(?P<fund_id>[^/.]+)/tickers/(?P<symbol>[^/]+)/activity",
+    )
+    def ticker_activity(
+        self,
+        request: Request,
+        pk: str | None = None,
+        fund_id: str | None = None,
+        symbol: str | None = None,
+    ) -> Response:
+        """
+        Lifetime purchases, sales, and dividends for one ticker in one fund.
+        """
+        if fund_id is None or symbol is None:
+            raise NotFound()
+        activity = fund_activity_payload(self.get_object(), fund_id, symbol)
+        if activity is None:
+            raise NotFound()
+        return Response(activity)
+
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path=r"funds/(?P<fund_id>[^/.]+)/tickers/(?P<symbol>[^/]+)/available_interest",
+    )
+    def ticker_available_interest(
+        self,
+        request: Request,
+        pk: str | None = None,
+        fund_id: str | None = None,
+        symbol: str | None = None,
+    ) -> Response:
+        """
+        Open-lot yield for one ticker in one fund.
+        """
+        if fund_id is None or symbol is None:
+            raise NotFound()
+        interest = ticker_interest(self.get_object(), fund_id, symbol)
+        if interest is None:
+            raise NotFound()
+        return Response(interest)
 
 
 class PortfolioVersionViewSet(
