@@ -431,17 +431,18 @@ class PortfolioVersion(models.Model):
         return -1 * Decimal(sum(iterate_budget_delta()))
 
 
-class PortfolioWeek(models.Model):
+class PortfolioPerformancePeriod(models.Model):
+    """
+    Shared columns and period helpers for portfolio performance rows.
+
+    Concrete subclasses set ``portfolio`` (with their related name) and
+    ``period_end``.
+    """
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-
-    portfolio = models.ForeignKey["Portfolio"](
-        "Portfolio",
-        on_delete=models.CASCADE,
-        related_name="weeks",
-    )
 
     date = models.DateField()
 
@@ -458,15 +459,25 @@ class PortfolioWeek(models.Model):
         max_digits=32, decimal_places=8, blank=True, null=True
     )
 
+    class Meta:
+        abstract = True
+        ordering = ("-date",)
+
+    @property
+    def period_end(self) -> datetime.date:
+        raise NotImplementedError
+
     @cached_property
     def performance(self) -> "Performance":
         from funds.portfolio.performance import Performance, PerformanceQuery
 
+        # Concrete subclasses define ``portfolio`` with their related name.
+        portfolio = cast("Portfolio", getattr(self, "portfolio"))
         return Performance(
             PerformanceQuery(
-                self.portfolio,
+                portfolio,
                 self.date,
-                self.date + datetime.timedelta(days=7),
+                self.period_end,
             ),
         )
 
@@ -476,9 +487,21 @@ class PortfolioWeek(models.Model):
             return None
         return self.sale_profit + self.generation_profit
 
-    class Meta:
+
+class PortfolioWeek(PortfolioPerformancePeriod):
+    portfolio = models.ForeignKey["Portfolio"](
+        "Portfolio",
+        on_delete=models.CASCADE,
+        related_name="weeks",
+    )
+
+    @property
+    @override
+    def period_end(self) -> datetime.date:
+        return self.date + datetime.timedelta(days=7)
+
+    class Meta(PortfolioPerformancePeriod.Meta):
         unique_together = (
             "portfolio",
             "date",
         )
-        ordering = ("-date",)
