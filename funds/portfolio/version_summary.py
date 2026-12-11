@@ -227,7 +227,7 @@ def summarize_portfolio_version(version: PortfolioVersion | None) -> str:
 @job("default")
 def write_version_summary(version: PortfolioVersion) -> None:
     """
-    Background job: write :attr:`PortfolioVersion.week_summary` for *version*.
+    Background job: write :attr:`PortfolioVersion.version_summary` for *version*.
     """
-    version.week_summary = summarize_portfolio_version(version)
-    version.save(update_fields=["week_summary"])
+    version.version_summary = summarize_portfolio_version(version)
+    version.save(update_fields=["version_summary"])
