@@ -1,7 +1,7 @@
 import datetime
 import json
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 import requests
 from django.conf import settings
@@ -163,6 +163,49 @@ def deterministic_version_summary(version: PortfolioVersion) -> str:
     return " ".join(parts)
 
 
+def _mapping(value: object) -> dict[str, object] | None:
+    if not isinstance(value, dict):
+        return None
+    mapped: dict[str, object] = {}
+    for key, item in cast(dict[object, object], value).items():
+        if isinstance(key, str):
+            mapped[key] = item
+    return mapped
+
+
+def _sequence(value: object) -> list[object] | None:
+    if not isinstance(value, list):
+        return None
+    return list(cast(list[object], value))
+
+
+def _output_text(payload: object) -> str | None:
+    body = _mapping(payload)
+    if body is None:
+        return None
+    output = _sequence(body.get("output"))
+    if output is None:
+        return None
+    texts: list[str] = []
+    for item in output:
+        message = _mapping(item)
+        if message is None or message.get("type") != "message":
+            continue
+        content = _sequence(message.get("content"))
+        if content is None:
+            continue
+        for block in content:
+            piece = _mapping(block)
+            if piece is None or piece.get("type") != "output_text":
+                continue
+            text = piece.get("text")
+            if isinstance(text, str) and text.strip():
+                texts.append(text.strip())
+    if not texts:
+        return None
+    return "\n".join(texts)
+
+
 def _ai_version_summary(version: PortfolioVersion) -> str | None:
     api_key = getattr(settings, "XAI_API_KEY", "") or ""
     if not api_key:
@@ -171,9 +214,10 @@ def _ai_version_summary(version: PortfolioVersion) -> str | None:
     api_url = getattr(
         settings,
         "XAI_API_URL",
-        "https://api.x.ai/v1/chat/completions",
+        "https://api.x.ai/v1/responses",
     )
-    model = getattr(settings, "XAI_MODEL", "grok-3-mini")
+    model = getattr(settings, "XAI_MODEL", "grok-4.7")
+    effort = getattr(settings, "XAI_REASONING_EFFORT", "low") or "low"
     context = version_summary_context(version)
     prompt = (
         "Write a short prose summary of this closed portfolio version. "
@@ -191,7 +235,9 @@ def _ai_version_summary(version: PortfolioVersion) -> str | None:
             },
             json={
                 "model": model,
-                "messages": [
+                "store": False,
+                "reasoning": {"effort": effort},
+                "input": [
                     {
                         "role": "system",
                         "content": (
@@ -201,18 +247,13 @@ def _ai_version_summary(version: PortfolioVersion) -> str | None:
                     },
                     {"role": "user", "content": prompt},
                 ],
-                "temperature": 0.2,
             },
-            timeout=30,
+            timeout=120,
         )
         response.raise_for_status()
-        payload = response.json()
-        content = payload["choices"][0]["message"]["content"]
-        if isinstance(content, str) and content.strip():
-            return content.strip()
-    except (requests.RequestException, KeyError, IndexError, TypeError, ValueError):
+        return _output_text(response.json())
+    except (requests.RequestException, TypeError, ValueError):
         return None
-    return None
 
 
 def summarize_portfolio_version(version: PortfolioVersion | None) -> str:

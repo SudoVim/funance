@@ -13,6 +13,11 @@ services:
       - .:/code
     ports:
       - "8005:8005"
+    environment:
+      XAI_API_KEY: ${XAI_API_KEY:-}
+      XAI_API_URL: ${XAI_API_URL:-https://api.x.ai/v1/responses}
+      XAI_MODEL: ${XAI_MODEL:-grok-4.7}
+      XAI_REASONING_EFFORT: ${XAI_REASONING_EFFORT:-low}
   db:
     image: postgres:14
     environment:
@@ -24,6 +29,11 @@ services:
   worker:
     build: .
     command: python manage.py rqworker-pool default low --num-workers 2
+    environment:
+      XAI_API_KEY: ${XAI_API_KEY:-}
+      XAI_API_URL: ${XAI_API_URL:-https://api.x.ai/v1/responses}
+      XAI_MODEL: ${XAI_MODEL:-grok-4.7}
+      XAI_REASONING_EFFORT: ${XAI_REASONING_EFFORT:-low}
     volumes:
       - .:/code
     depends_on:

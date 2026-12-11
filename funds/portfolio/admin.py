@@ -416,6 +416,7 @@ class PortfolioVersionAdmin(DHModelAdmin[PortfolioVersion]):
         "active",
         "started_at",
         "ended_at",
+        "version_summary",
         "values",
         "fund_values",
         "change",
