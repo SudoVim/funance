@@ -284,6 +284,12 @@ class PortfolioVersion(models.Model):
         editable=False,
     )
 
+    week_summary = models.TextField(
+        blank=True,
+        default="",
+        editable=False,
+    )
+
     fund_versions: QuerySet["FundVersion"]  # pyright: ignore[reportUninitializedInstanceVariable]
 
     class Meta:
