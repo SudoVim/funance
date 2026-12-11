@@ -18,6 +18,9 @@ stack:
   - pr: 106
     branch: cursor/002-claim-3b0d
     base: master
+  - pr: 107
+    branch: cursor/002-month-quarter-models-3b0d
+    base: master
 ---
 
 ## Summary
