@@ -13,6 +13,7 @@ from funds.portfolio.version_summary import (
     deterministic_version_summary,
     summarize_portfolio_version,
     version_summary_context,
+    write_version_summary,
 )
 from holdings.models import (
     HoldingAccount,
@@ -209,15 +210,26 @@ class CreateNewVersionsSummaryTests(TestCase):
         self.fund.save(update_fields=["active_version"])
 
     @override_settings(XAI_API_KEY="")
-    def test_create_new_versions_writes_summary_on_previous(self):
+    @patch("funds.portfolio.portfolio.write_version_summary.delay")
+    def test_create_new_versions_enqueues_summary_for_previous(self, delay):
         new_version = create_new_versions(self.portfolio)
         self.previous.refresh_from_db()
         self.assertFalse(self.previous.active)
+        self.assertEqual("", self.previous.week_summary)
+        self.assertEqual("", new_version.week_summary)
+        delay.assert_called_once()
+        queued = delay.call_args.args[0]
+        self.assertEqual(self.previous.pk, queued.pk)
+
+    @override_settings(XAI_API_KEY="")
+    def test_write_version_summary_job_fills_week_summary(self):
+        write_version_summary(self.previous)
+        self.previous.refresh_from_db()
         self.assertNotEqual("", self.previous.week_summary)
         self.assertIn("Main", self.previous.week_summary)
-        self.assertEqual("", new_version.week_summary)
 
-    def test_create_new_versions_without_previous_leaves_summary_empty(self):
+    @patch("funds.portfolio.portfolio.write_version_summary.delay")
+    def test_create_new_versions_without_previous_leaves_summary_empty(self, delay):
         portfolio = Portfolio.objects.create(owner=self.account, name="Fresh")
         HoldingAccount.objects.create(
             owner=self.account,
@@ -227,3 +239,4 @@ class CreateNewVersionsSummaryTests(TestCase):
         )
         new_version = create_new_versions(portfolio)
         self.assertEqual("", new_version.week_summary)
+        delay.assert_not_called()
