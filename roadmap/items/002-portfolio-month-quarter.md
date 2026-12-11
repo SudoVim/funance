@@ -24,6 +24,9 @@ stack:
   - pr: 109
     branch: cursor/002-sync-performance-periods-3b0d
     base: master
+  - pr: 110
+    branch: cursor/002-admin-month-quarter-3b0d
+    base: master
 ---
 
 ## Summary
