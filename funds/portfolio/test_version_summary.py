@@ -150,21 +150,46 @@ class VersionSummaryTests(TestCase):
 
     @override_settings(
         XAI_API_KEY="test-key",
-        XAI_API_URL="https://api.x.ai/v1/chat/completions",
-        XAI_MODEL="grok-3-mini",
+        XAI_API_URL="https://api.x.ai/v1/responses",
+        XAI_MODEL="grok-4.7",
+        XAI_REASONING_EFFORT="low",
     )
     @patch("funds.portfolio.version_summary.requests.post")
     def test_summarize_uses_ai_when_keyed(self, post):
         post.return_value.raise_for_status.return_value = None
         post.return_value.json.return_value = {
-            "choices": [{"message": {"content": "AI wrote this summary."}}],
+            "output": [
+                {
+                    "type": "message",
+                    "content": [
+                        {"type": "output_text", "text": "AI wrote this summary."},
+                    ],
+                },
+            ],
         }
         summary = summarize_portfolio_version(self.version)
         self.assertEqual("AI wrote this summary.", summary)
         post.assert_called_once()
-        _, kwargs = post.call_args
+        args, kwargs = post.call_args
+        self.assertEqual("https://api.x.ai/v1/responses", args[0])
         self.assertEqual("Bearer test-key", kwargs["headers"]["Authorization"])
-        self.assertIn("position_actions", kwargs["json"]["messages"][1]["content"])
+        self.assertEqual("grok-4.7", kwargs["json"]["model"])
+        self.assertFalse(kwargs["json"]["store"])
+        self.assertEqual({"effort": "low"}, kwargs["json"]["reasoning"])
+        self.assertIn("position_actions", kwargs["json"]["input"][1]["content"])
+
+    @override_settings(
+        XAI_API_KEY="test-key",
+        XAI_API_URL="https://api.x.ai/v1/responses",
+        XAI_MODEL="grok-4.7",
+    )
+    @patch("funds.portfolio.version_summary.requests.post")
+    def test_summarize_falls_back_when_ai_response_has_no_text(self, post):
+        post.return_value.raise_for_status.return_value = None
+        post.return_value.json.return_value = {"output": []}
+        summary = summarize_portfolio_version(self.version)
+        self.assertIn("Main", summary)
+        self.assertIn("dividend", summary)
 
 
 class CreateNewVersionsSummaryTests(TestCase):
