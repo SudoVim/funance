@@ -6,7 +6,13 @@ from typing_extensions import override
 
 from api.fields import RelatedIdField
 from funds.models import Fund, FundVersion, FundVersionAllocation
-from funds.portfolio.models import Portfolio, PortfolioVersion, PortfolioWeek
+from funds.portfolio.models import (
+    Portfolio,
+    PortfolioMonth,
+    PortfolioQuarter,
+    PortfolioVersion,
+    PortfolioWeek,
+)
 
 
 class SafeDecimalField(serializers.DecimalField):
@@ -350,7 +356,7 @@ class PortfolioVersionSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
 
-class PortfolioWeekSerializer(serializers.ModelSerializer):
+class PortfolioPerformancePeriodSerializer(serializers.ModelSerializer):
     serializer_related_field = RelatedIdField
     total_profit = serializers.DecimalField(
         max_digits=32,
@@ -360,7 +366,6 @@ class PortfolioWeekSerializer(serializers.ModelSerializer):
     )
 
     class Meta:
-        model = PortfolioWeek
         fields = [
             "id",
             "portfolio",
@@ -374,6 +379,21 @@ class PortfolioWeekSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = fields
+
+
+class PortfolioWeekSerializer(PortfolioPerformancePeriodSerializer):
+    class Meta(PortfolioPerformancePeriodSerializer.Meta):
+        model = PortfolioWeek
+
+
+class PortfolioMonthSerializer(PortfolioPerformancePeriodSerializer):
+    class Meta(PortfolioPerformancePeriodSerializer.Meta):
+        model = PortfolioMonth
+
+
+class PortfolioQuarterSerializer(PortfolioPerformancePeriodSerializer):
+    class Meta(PortfolioPerformancePeriodSerializer.Meta):
+        model = PortfolioQuarter
 
 
 class PortfolioSerializer(serializers.ModelSerializer):

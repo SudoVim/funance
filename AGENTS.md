@@ -11,7 +11,7 @@ Funance tracks brokerage purchases over time and turns them into fund and portfo
 | `accounts/` | Custom user model `Account` (`AUTH_USER_MODEL`) |
 | `tickers/` | One row per symbol. PK is `symbol` (max 10). `current_price` is denormalized here |
 | `funds/` | Funds, versions, allocations, confidence, version actions |
-| `funds/portfolio/` | `Portfolio`, `PortfolioVersion`, `PortfolioWeek`. Not its own Django app. Re-exported from `funds/models.py` via `import *` |
+| `funds/portfolio/` | `Portfolio`, `PortfolioVersion`, and performance periods (`PortfolioWeek`, `PortfolioMonth`, `PortfolioQuarter` on abstract `PortfolioPerformancePeriod`). Not its own Django app. Re-exported from `funds/models.py` via `import *` |
 | `holdings/` | Brokerage accounts, documents, positions, and the Fidelity parsers |
 | `holdings/positions/` | In-memory position math (`Position`, `PositionAction`, sales, generations). Not Django models |
 | `subs/SudoVim/funance-data` | Git submodule. Package `funance_data`: Elasticsearch stores for ticker info and daily OHLC |
@@ -43,7 +43,7 @@ Confidence is live. Allocations carry weekly, monthly, and quarterly confidence.
 
 Version actions (`funds/version_actions.py`): a fund version can `ADD` or `REMOVE` portfolio shares. An allocation can `FLOAT`, `HOLD`, `SELL_REALLOCATE_SHARES`, `SELL_REMOVE_SHARES`, or `BUY`.
 
-Weekly performance (`funds/portfolio/performance.py`) writes `PortfolioWeek` profit, generation profit, and net cost basis from holding-account activity. It also writes `sale_interest`; see below.
+Performance sync (`funds/portfolio/performance.py`) writes week, month, and quarter rows (`PortfolioWeek`, `PortfolioMonth`, `PortfolioQuarter`) with profit, generation profit, and net cost basis from holding-account activity. It also writes `sale_interest`; see below. Admin and API `sync_performance` enqueue all three.
 
 ## Where behavior is triggered
 
@@ -52,7 +52,7 @@ Django admin (`/admin`, no trailing slash in the URLconf) is the operational UI.
 - Holding account: `reset_positions` (delete parsed rows), `parse_positions` (enqueue sync), `update_tickers`
 - Ticker: `query_latest` (RQ jobs `query_info` / `query_daily`, then `update_price`)
 - Fund version: allocate from positions, reset portfolio shares to value, apply share actions
-- Portfolio: update tickers, sync performance weeks, create new versions, reset shares to value
+- Portfolio: update tickers, sync performance (weeks/months/quarters), create new versions, reset shares to value
 
 Background work is django-rq, not Celery. Queues are `default` and `low` (`funance/settings.py`). Jobs use `@job` and `.delay()`. Celery is a dependency and is unused. `funance/schedules.py` is imported by `run_scheduler` and is empty.
 

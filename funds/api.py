@@ -17,7 +17,13 @@ from funds.funds import allocate_from_position, reset_portfolio_to_value
 from funds.models import Fund, FundVersion, FundVersionAllocation
 from funds.portfolio.available_interest import portfolio_interest, ticker_interest
 from funds.portfolio.fund_activity import fund_activity as fund_activity_payload
-from funds.portfolio.models import Portfolio, PortfolioVersion, PortfolioWeek
+from funds.portfolio.models import (
+    Portfolio,
+    PortfolioMonth,
+    PortfolioQuarter,
+    PortfolioVersion,
+    PortfolioWeek,
+)
 from funds.portfolio.performance import sync_performance
 from funds.portfolio.portfolio import create_new_versions, update_tickers
 from funds.version_actions import (
@@ -29,6 +35,8 @@ from .serializers import (
     FundSerializer,
     FundVersionAllocationSerializer,
     FundVersionSerializer,
+    PortfolioMonthSerializer,
+    PortfolioQuarterSerializer,
     PortfolioSerializer,
     PortfolioVersionSerializer,
     PortfolioWeekSerializer,
@@ -353,6 +361,46 @@ class PortfolioWeekViewSet(
         return filter_uuid(queryset, self.request, "portfolio")
 
 
+class PortfolioMonthViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    viewsets.GenericViewSet,
+):
+    """
+    Monthly portfolio performance.
+    """
+
+    serializer_class = PortfolioMonthSerializer
+    permission_classes = [IsAuthenticated]
+
+    @override
+    def get_queryset(self) -> QuerySet[PortfolioMonth]:
+        queryset = PortfolioMonth.objects.filter(
+            portfolio__owner=self.request.user,
+        ).select_related("portfolio")
+        return filter_uuid(queryset, self.request, "portfolio")
+
+
+class PortfolioQuarterViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    viewsets.GenericViewSet,
+):
+    """
+    Quarterly portfolio performance.
+    """
+
+    serializer_class = PortfolioQuarterSerializer
+    permission_classes = [IsAuthenticated]
+
+    @override
+    def get_queryset(self) -> QuerySet[PortfolioQuarter]:
+        queryset = PortfolioQuarter.objects.filter(
+            portfolio__owner=self.request.user,
+        ).select_related("portfolio")
+        return filter_uuid(queryset, self.request, "portfolio")
+
+
 def register_routes(router: BaseRouter):
     router.register(r"funds", FundViewSet, basename="fund")
     router.register(r"fund_versions", FundVersionViewSet, basename="fundversion")
@@ -368,3 +416,9 @@ def register_routes(router: BaseRouter):
         basename="portfolioversion",
     )
     router.register(r"portfolio_weeks", PortfolioWeekViewSet, basename="portfolioweek")
+    router.register(
+        r"portfolio_months", PortfolioMonthViewSet, basename="portfoliomonth"
+    )
+    router.register(
+        r"portfolio_quarters", PortfolioQuarterViewSet, basename="portfolioquarter"
+    )
