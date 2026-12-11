@@ -2,7 +2,7 @@
 schema: 1
 id: 002-portfolio-month-quarter
 title: PortfolioMonth and PortfolioQuarter alongside PortfolioWeek
-status: in_progress
+status: done
 priority: 50
 areas:
   - funds/portfolio
@@ -29,7 +29,7 @@ stack:
     base: master
   - pr: 111
     branch: cursor/002-api-month-quarter-3b0d
-    base: cursor/002-admin-month-quarter-3b0d
+    base: master
 ---
 
 ## Summary
