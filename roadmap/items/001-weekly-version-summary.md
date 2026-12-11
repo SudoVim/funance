@@ -27,19 +27,27 @@ stack:
 
 ## Summary
 
-When `create_new_versions` creates a `PortfolioVersion`, write a short prose summary of the previous week's activity and keep it on that version. The week is the `PortfolioWeek` already stored for the portfolio (profit, generation profit, and net cost basis). Creating the version is the trigger, both from admin and from `POST /api/v1/portfolios/{id}/create_new_versions`.
+When `create_new_versions` closes the previous `PortfolioVersion`, write a
+short prose summary of that version's activity and keep it on the closed
+version. Prefer an xAI/Grok summary from the version's available numbers
+and fund-version context when `XAI_API_KEY` is set; otherwise use a
+deterministic prose fallback. Creating a new version is the trigger, both
+from admin and from `POST /api/v1/portfolios/{id}/create_new_versions`.
 
-A Grok bot should be able to read the summary. This repo has no Grok client. The read path is the existing authenticated portfolio-version API (`GET /api/v1/portfolio_versions/`), limited to `request.user`, with the summary on `PortfolioVersionSerializer`. A bot that calls that API as the owner can read it.
+A Grok bot should be able to read the summary. The read path is the
+existing authenticated portfolio-version API
+(`GET /api/v1/portfolio_versions/`), limited to `request.user`, with the
+summary on `PortfolioVersionSerializer`.
 
 ## Done when
 
-- Creating a portfolio version stores a summary of the previous `PortfolioWeek` on the new version.
+- Closing a portfolio version stores a summary of that version on it.
 - `GET /api/v1/portfolio_versions/` returns that summary for the portfolio owner.
-- A version created when the portfolio has no previous week still succeeds, and the summary says there was no week to describe.
-- Owner rules in `AGENTS.md` still apply. Weekly numbers stay the ones `PortfolioWeek` already stores.
+- Creating a version with no previous version still succeeds; the new version's summary stays empty.
+- Owner rules in `AGENTS.md` still apply.
 
 ## Slices
 
 1. Store the summary text on `PortfolioVersion`.
-2. Fill it from the previous `PortfolioWeek` inside `create_new_versions`.
+2. Fill it on the previous version inside `create_new_versions` (AI when keyed).
 3. Return it from `PortfolioVersionSerializer`.
