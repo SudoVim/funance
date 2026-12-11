@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('funds', '0028_alter_fundversion_version_action'),
+        ('funds', '0029_portfolioversion_version_summary'),
     ]
 
     operations = [
