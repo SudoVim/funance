@@ -2,7 +2,7 @@
 schema: 1
 id: 002-portfolio-month-quarter
 title: PortfolioMonth and PortfolioQuarter alongside PortfolioWeek
-status: ready
+status: in_progress
 priority: 50
 areas:
   - funds/portfolio
@@ -12,8 +12,8 @@ areas:
 depends_on: []
 after: []
 overlaps: []
-claimed_by: ""
-claimed_at: ""
+claimed_by: "bc-6faec100-85fe-40f1-a52d-f73a19c93b0d"
+claimed_at: "2026-12-11"
 stack: []
 ---
 
