@@ -2,7 +2,7 @@
 schema: 1
 id: 001-weekly-version-summary
 title: Weekly summary when a portfolio version is created
-status: in_progress
+status: done
 priority: 50
 areas:
   - funds/portfolio
