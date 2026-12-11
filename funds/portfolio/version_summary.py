@@ -6,6 +6,7 @@ from typing import Any
 import requests
 from django.conf import settings
 from django.db.models import QuerySet
+from django_rq import job
 
 from funds.portfolio.models import PortfolioVersion
 from holdings.models import HoldingAccountAction, HoldingAccountGeneration
@@ -221,3 +222,12 @@ def summarize_portfolio_version(version: PortfolioVersion | None) -> str:
     if version is None:
         return "There was no previous portfolio version to describe."
     return _ai_version_summary(version) or deterministic_version_summary(version)
+
+
+@job("default")
+def write_version_summary(version: PortfolioVersion) -> None:
+    """
+    Background job: write :attr:`PortfolioVersion.week_summary` for *version*.
+    """
+    version.week_summary = summarize_portfolio_version(version)
+    version.save(update_fields=["week_summary"])

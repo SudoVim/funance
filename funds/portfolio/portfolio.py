@@ -8,7 +8,7 @@ from django_helpers.prefetch import prefetch
 from funds.funds import activate, create_new_version
 from funds.models import FundVersion
 from funds.portfolio.models import Portfolio, PortfolioVersion
-from funds.portfolio.version_summary import summarize_portfolio_version
+from funds.portfolio.version_summary import write_version_summary
 from tickers.models import Ticker
 from tickers.tickers import query_daily, query_info
 
@@ -86,16 +86,15 @@ def create_new_versions(portfolio: Portfolio) -> PortfolioVersion:
         previous_version.ended_at = now
         update_version_end_value(previous_version, save=False)
         update_version_end_cash(previous_version, save=False)
-        previous_version.week_summary = summarize_portfolio_version(previous_version)
         previous_version.save(
             update_fields=[
                 "active",
                 "ended_at",
                 "end_value",
                 "end_cash",
-                "week_summary",
             ]
         )
+        write_version_summary.delay(previous_version)
 
     portfolio.active_version = new_portfolio_version
     portfolio.save(update_fields=["active_version"])
