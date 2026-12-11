@@ -23,7 +23,7 @@ stack:
     base: master
   - pr: 109
     branch: cursor/002-sync-performance-periods-3b0d
-    base: cursor/002-month-quarter-models-3b0d
+    base: master
 ---
 
 ## Summary
