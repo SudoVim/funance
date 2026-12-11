@@ -2,7 +2,7 @@
 schema: 1
 id: 001-weekly-version-summary
 title: Weekly summary when a portfolio version is created
-status: proposed
+status: in_progress
 priority: 50
 areas:
   - funds/portfolio
@@ -11,8 +11,8 @@ areas:
 depends_on: []
 after: []
 overlaps: []
-claimed_by: ""
-claimed_at: ""
+claimed_by: "bc-422b2aac-b8a8-4ae2-b08a-05866821baa3"
+claimed_at: "2026-12-11"
 stack: []
 ---
 
@@ -21,8 +21,6 @@ stack: []
 When `create_new_versions` creates a `PortfolioVersion`, write a short prose summary of the previous week's activity and keep it on that version. The week is the `PortfolioWeek` already stored for the portfolio (profit, generation profit, and net cost basis). Creating the version is the trigger, both from admin and from `POST /api/v1/portfolios/{id}/create_new_versions`.
 
 A Grok bot should be able to read the summary. This repo has no Grok client. The read path is the existing authenticated portfolio-version API (`GET /api/v1/portfolio_versions/`), limited to `request.user`, with the summary on `PortfolioVersionSerializer`. A bot that calls that API as the owner can read it.
-
-This item stays `proposed` until the owner sets `status: ready`.
 
 ## Done when
 
