@@ -23,6 +23,9 @@ stack:
   - pr: 103
     branch: cursor/001-expose-week-summary-baa3
     base: cursor/001-fill-week-summary-baa3
+  - pr: 105
+    branch: cursor/001-write-tests-baa3
+    base: cursor/001-expose-week-summary-baa3
 ---
 
 ## Summary
