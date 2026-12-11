@@ -17,6 +17,7 @@ Funance tracks brokerage purchases over time and turns them into fund and portfo
 | `subs/SudoVim/funance-data` | Git submodule. Package `funance_data`: Elasticsearch stores for ticker info and daily OHLC |
 | `subs/SudoVim/django-helpers` | Git submodule. Package `django_helpers`: admin base classes, prefetch helper, admin links |
 | `roadmap/` | Claimable work items and ongoing efforts. See Roadmap and ongoing efforts |
+| `docs/patterns/` | Non-obvious patterns. Ask a human to verify one before using it |
 
 Historical prices are not in Postgres. `Ticker.daily` / `Ticker.info` read `funance_data` (`TickerDailyStore`, `TickerInfoStore`). `./index.py` creates those indices. It does not start Django. Django copies ES settings into `funance_data` config only after settings load.
 
@@ -127,6 +128,7 @@ Dependabot updates GitHub Actions and uv weekly.
 - Formatting and lint are Ruff. `make format` fixes import order (`I`) and formats. Black is installed and unused by the Makefile and CI. Ruff ignores `F401`, `F403`, and `E741` everywhere, and `F841` in `test_*.py`.
 - Typecheck with `basedpyright --warnings`. `mypy.ini` exists; CI does not run mypy. `pyrightconfig.json` excludes tests, factories, migrations, `subs/`, `funance_data`, and `django_helpers`, and turns off several reports (`Any`, unused parameters, import cycles). Use `typing_extensions.override`. `manage.py` applies `django_stubs_ext.monkeypatch()`.
 - `notes/` is scratch, not documentation. Proposed work goes in `roadmap/items/`.
+- Non-obvious patterns live in `docs/patterns/`, and each note says that it is non-obvious. Coding and review agents ask a human to verify a pattern (`status: verified` on that note) before using it. Until then it stays `proposed`. Keeping those notes current is the `document-nonobvious-patterns` effort in `roadmap/efforts.md`.
 - `DEBUG` is on and `SECRET_KEY` is hardcoded. The local database password is `password`.
 
 ## Roadmap and ongoing efforts

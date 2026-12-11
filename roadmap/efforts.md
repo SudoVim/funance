@@ -54,6 +54,30 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
         note: >
           Pulls python:3.10, calls docker-compose, and runs
           pipenv install --dev --python 3.10.
+- id: document-nonobvious-patterns
+  kind: documentation
+  applies_to:
+    - accounts
+    - api
+    - funance
+    - funds
+    - holdings
+    - tickers
+    - docs/patterns
+    - AGENTS.md
+  action: >
+    Document every non-obvious pattern in docs/patterns and mark it
+    non-obvious. Coding agents and review agents ask a human to verify
+    that note before using the pattern. A pattern is usable only when
+    its status is verified. If the note is missing or still proposed,
+    add or update it in this pull request and ask a human to verify it
+    before treating the pattern as established. When a change alters
+    code a pattern describes, update that note in the same pull request.
+  limit: >
+    One pattern note, covering behavior this pull request already
+    touches. Skip the effort when the change uses no non-obvious
+    pattern. Do not set status to verified yourself. Use docs/patterns;
+    a replacement documentation system is its own change.
 ```
 
 ## Template
