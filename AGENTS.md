@@ -135,12 +135,14 @@ The owner proposes work as one file per item in `roadmap/items/`, copied from `r
 
 Ongoing refactor and documentation efforts are the YAML list under `## Active` in `roadmap/efforts.md`. Every implementation reads that list before editing. When an effort's `applies_to` paths match a file this change already edits, apply that effort's `action` there and honor its `limit`. Leave the effort in the list. Skip it when carrying it out would become a separate change.
 
+A new effort includes a `gap` in that list. `gap.places` names the concrete files or modules that still need the work, each with `done: true` or `done: false`. `gap.done` and `gap.total` count those places. Build the list by looking at the repo. It does not have to be exhaustive. When you apply the effort, mark the places you changed, append a place you newly find, and update the counts.
+
 A worker launched for the roadmap does the following, then stops. A scheduler may pass one item id; otherwise the worker selects one.
 
 1. Read `roadmap/README.md`, `roadmap/efforts.md`, and every `roadmap/items/*.md` except `_template.md`. Fetch `origin` and read open pull requests that touch `roadmap/items/`, so a claim that is not on `master` yet still counts.
 2. Take the assigned id when it is in the launch set from `roadmap/README.md`. With no assignment, take the first id in that set. If the set is empty, stop. Leave `proposed` items untouched.
 3. On a new branch from `master`, commit the claim and push it before any further commits. A new item sets `status: in_progress`, `claimed_by`, and `claimed_at`. An idle item keeps `in_progress` and the existing `stack`, and replaces `claimed_by` and `claimed_at`. Open the pull request. If another open pull request holds the same id under a different `claimed_by`, the lower pull request number keeps the claim and the other closes. Close yours as well when `master` has a non-empty `claimed_by` other than yours and, on an adoption, other than the idle claimant you replaced.
-4. Apply matching efforts from `roadmap/efforts.md` inside this item's edits. Name each effort you applied in the pull request description.
+4. Apply matching efforts from `roadmap/efforts.md` inside this item's edits. Name each effort you applied in the pull request description. Update that effort's `gap` for the places you changed.
 5. Implement the item as its own stack of small pull requests. The first pull request's base is `master`. Each later branch starts at the previous pull request's head, and that branch is its base. After each pull request is open, append `pr`, `branch`, and `base` to the item's `stack` on the tip branch. Order between items is waiting, as `roadmap/README.md` describes, so one item's branch stays independent of another item's branch.
 6. On the pull request that finishes the item, once that pull request is based on `master`, set `status: done`. If the stack merged without that edit, open a one-commit pull request that only marks the item done. Keep `claimed_by` and `stack`.
 

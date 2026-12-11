@@ -6,6 +6,8 @@ An effort applies when a file you are already changing matches an `applies_to` p
 
 The owner adds and removes entries. A worker does not append an effort from an unrelated change.
 
+A new effort includes a `gap` inventory, built by looking at the repo. It does not have to be exhaustive. `gap.places` lists the concrete files or modules that still need the work. Each place has an `id`, `paths`, `done` (`true` or `false`), and a `note`. `gap.done` is how many places are done. `gap.total` is how many places are listed. A worker who applies the effort sets `done: true` on the places they changed, appends a place they newly find, and updates both counts.
+
 Parse the fenced `yaml` block that follows the line whose entire text is `## Active`. Ignore the block that follows the line whose entire text is `## Template`.
 
 ## Active
@@ -20,10 +22,38 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
     README.md and scripts/build.sh still describe pipenv, requirements.txt,
     and Python 3.10. When you edit either file, update the sections you
     change so they match the uv, pyproject.toml, uv.lock, and Python 3.14
-    setup in AGENTS.md.
+    setup in AGENTS.md. Makefile, Dockerfile, docker-compose.yml, and
+    .github/workflows/django.yml already match that setup.
   limit: >
     Keep the correction inside the sections you are already editing.
     A rewrite of the whole file is its own change.
+  gap:
+    done: 0
+    total: 3
+    places:
+      - id: readme-setup
+        paths:
+          - README.md
+        done: false
+        note: >
+          Setup says to run migrate, createsuperuser, and index.py from
+          `make shell`. That target is the Django shell. The container
+          shell is `make bash`.
+      - id: readme-dependencies
+        paths:
+          - README.md
+        done: false
+        note: >
+          Dependencies describes requirements.txt and requirements-lock.txt.
+          Those files are not in the repo. Dependencies are pyproject.toml
+          and uv.lock.
+      - id: build-script
+        paths:
+          - scripts/build.sh
+        done: false
+        note: >
+          Pulls python:3.10, calls docker-compose, and runs
+          pipenv install --dev --python 3.10.
 ```
 
 ## Template
@@ -39,4 +69,14 @@ Copy one block into the `## Active` list. `kind` is `documentation` or `refactor
     What to change in the lines you are already editing.
   limit: >
     When to skip so the pull request stays the size of the original task.
+  gap:
+    done: 0
+    total: 1
+    places:
+      - id: short-place
+        paths:
+          - path/or/file
+        done: false
+        note: >
+          What is still wrong at those paths.
 ```
