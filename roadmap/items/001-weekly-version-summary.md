@@ -20,6 +20,9 @@ stack:
   - pr: 101
     branch: cursor/001-fill-week-summary-baa3
     base: cursor/001-claim-baa3
+  - pr: 103
+    branch: cursor/001-expose-week-summary-baa3
+    base: cursor/001-fill-week-summary-baa3
 ---
 
 ## Summary
