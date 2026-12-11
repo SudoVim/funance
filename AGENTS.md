@@ -76,6 +76,8 @@ Python `>=3.14,<3.15`. Dependencies are `pyproject.toml` plus `uv.lock` (`uv syn
 - `scheduler`: `python manage.py run_scheduler`
 - `elastic`: Elasticsearch 8.13.0, single-node. Settings default to `http://elastic:9200`, user `elastic`, empty password, index prefix `funance-`.
 
+The app image is multi-stage. By default it runs `uv sync --locked --no-default-groups --group test` (runtime plus factory-boy/tblib for `make test`) and copies only `/opt/venv` into `python:3.14-slim-trixie`. Lint tools stay on the host via `make format` / `make lint`. Pass `--build-arg UV_NO_DEV=0` to install every dependency group in the image.
+
 `uv sync` and the image do not install the submodules. CI checks them out (`submodules: recursive`) and also does not put them on `PYTHONPATH`. `funance/settings.py` imports `funance_data` at startup, so Django commands fail until both packages import. Check out the submodules first. Each package lives at the submodule root, so `PYTHONPATH` needs `subs/SudoVim/funance-data` and `subs/SudoVim/django-helpers` (or install those trees into the env) before `migrate`, tests, or `index.py`.
 
 Money is `Decimal`. Most money columns are `max_digits=32`, `decimal_places=8`. Cash totals use 4 decimal places. Parsers quantize prices to 8 places. Do not use `float`.
@@ -86,7 +88,7 @@ Uploaded statements land under `data/holding_account_documents/` (`data/*` is gi
 
 ## Commands
 
-Docker (what the Makefile runs):
+Makefile targets (Docker for app/test; host `uv` for format/lint):
 
 ```bash
 make build          # docker compose build
@@ -95,10 +97,10 @@ make migrate        # manage.py migrate
 make migrations     # manage.py makemigrations
 make bash           # shell in the web container; run ./index.py and createsuperuser here
 make shell          # Django shell, not bash
-make format         # ruff check --select I --fix, then ruff format
-make lint           # ruff check, then basedpyright --warnings
-make test           # manage.py test
-make test-fast      # manage.py test --parallel
+make format         # host: ruff check --select I --fix, then ruff format
+make lint           # host: ruff check, then basedpyright --warnings
+make test           # manage.py test (in compose)
+make test-fast      # manage.py test --parallel (in compose)
 make fastci         # format, lint, test-fast
 ```
 

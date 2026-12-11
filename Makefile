@@ -47,19 +47,19 @@ test-fast:
 
 .PHONY: pyright
 pyright:
-	$(DOCKER_COMPOSE_RUN_NO_DEPS) web basedpyright --warnings
+	uv run basedpyright --warnings
 
 .PHONY: ruff-check
 ruff-check:
-	$(DOCKER_COMPOSE_RUN_NO_DEPS) web ruff check
+	uv run ruff check
 
 .PHONY: lint
 lint: ruff-check pyright
 
 .PHONY: format
 format:
-	$(DOCKER_COMPOSE_RUN_NO_DEPS) web ruff check --select I --fix
-	$(DOCKER_COMPOSE_RUN_NO_DEPS) web ruff format
+	uv run ruff check --select I --fix
+	uv run ruff format
 
 .PHONY: fastci
 fastci: format lint test-fast

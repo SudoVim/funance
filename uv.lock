@@ -583,7 +583,6 @@ wheels = [
 name = "funance"
 version = "0.1.0"
 source = { virtual = "." }
-default-groups = "all"
 dependencies = [
     { name = "celery" },
     { name = "dateparser" },
@@ -617,6 +616,19 @@ dev = [
     { name = "ruff" },
     { name = "tblib" },
     { name = "types-pytz" },
+]
+lint = [
+    { name = "basedpyright" },
+    { name = "black" },
+    { name = "django-types" },
+    { name = "djangorestframework-types" },
+    { name = "mypy" },
+    { name = "ruff" },
+    { name = "types-pytz" },
+]
+test = [
+    { name = "factory-boy" },
+    { name = "tblib" },
 ]
 
 [package.metadata]
@@ -653,6 +665,19 @@ dev = [
     { name = "ruff", specifier = ">=0.9.10,<0.10" },
     { name = "tblib", specifier = ">=3.0.0,<4" },
     { name = "types-pytz" },
+]
+lint = [
+    { name = "basedpyright", specifier = ">=1.10.2,<2" },
+    { name = "black", specifier = ">=22.6.0,<27" },
+    { name = "django-types" },
+    { name = "djangorestframework-types" },
+    { name = "mypy", specifier = ">=1.10.0,<2" },
+    { name = "ruff", specifier = ">=0.9.10,<0.10" },
+    { name = "types-pytz" },
+]
+test = [
+    { name = "factory-boy", specifier = ">=3.3.3,<4" },
+    { name = "tblib", specifier = ">=3.0.0,<4" },
 ]
 
 [[package]]
