@@ -2,7 +2,7 @@
 schema: 1
 id: 002-portfolio-month-quarter
 title: PortfolioMonth and PortfolioQuarter alongside PortfolioWeek
-status: proposed
+status: ready
 priority: 50
 areas:
   - funds/portfolio
@@ -26,8 +26,6 @@ Refactor the sync path the same way. Today `sync_performance_weeks` walks Monday
 Period rules: week stays Monday-aligned, end exclusive at `date + 7 days`. Month uses the first of the calendar month through the first of the next month. Quarter uses the first day of the calendar quarter through the first day of the next quarter. Recent re-sync windows should be analogous to the existing two-week window for weeks (for example about two months / two quarters of recent periods).
 
 Expose months and quarters in admin and the REST API the same way weeks are today (list/retrieve filtered to the portfolio owner; portfolio admin performance links for Monthly and Quarterly next to Weekly). Update `AGENTS.md` where it only names weekly performance.
-
-This item stays `proposed` until the owner sets `status: ready`.
 
 ## Done when
 
