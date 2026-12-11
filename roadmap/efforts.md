@@ -73,11 +73,80 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
     add or update it in this pull request and ask a human to verify it
     before treating the pattern as established. When a change alters
     code a pattern describes, update that note in the same pull request.
+    docs/patterns has no pattern files yet. The gap below is behavior
+    AGENTS.md already calls out, confirmed in the cited modules.
   limit: >
     One pattern note, covering behavior this pull request already
     touches. Skip the effort when the change uses no non-obvious
     pattern. Do not set status to verified yourself. Use docs/patterns;
     a replacement documentation system is its own change.
+  gap:
+    done: 0
+    total: 7
+    places:
+      - id: statement-date-from-filename
+        paths:
+          - holdings/fidelity.py
+        done: false
+        note: >
+          StatementParser.parse_positions reads the statement date from
+          the filename segment after the first hyphen, as %m%d%Y, not
+          from the file body. docs/patterns has no note for this.
+      - id: append-only-position-sync
+        paths:
+          - holdings/account.py
+        done: false
+        note: >
+          Sync skips actions, sales, and generations on or before the
+          latest stored date. docs/patterns has no note for this.
+      - id: shares-are-allocation-units
+        paths:
+          - funds/models.py
+          - funds/portfolio/models.py
+        done: false
+        note: >
+          FundVersion.shares defaults to 1000 and PortfolioVersion.shares
+          to 10000. Those are allocation units. Brokerage size is
+          HoldingAccountPosition.quantity. docs/patterns has no note.
+      - id: misspelled-allocation-prefetch
+        paths:
+          - funds/prefetch.py
+          - funds/models.py
+        done: false
+        note: >
+          FundVersionAllocation.Prefetch is the class
+          FuncVersionAllocationPrefetch. The name is misspelled.
+          docs/patterns has no note, and the class should stay as it is
+          until a human verifies a note that says so.
+      - id: action-list-rejects-earlier-dates
+        paths:
+          - holdings/positions/action_list.py
+          - holdings/positions/position.py
+        done: false
+        note: >
+          ActionList.append rejects an action dated before the previous
+          one. Position.add_buy then returns None, and add_sale returns
+          None and an empty SaleList. docs/patterns has no note.
+      - id: fund-serializer-version-properties
+        paths:
+          - funds/serializers.py
+          - funds/models.py
+        done: false
+        note: >
+          FundSerializer.portfolio_shares is a property on Fund that
+          reads FundVersion, not a column on Fund. The same is true of
+          position_value, budget, and budget_delta. docs/patterns has
+          no note.
+      - id: module-level-self
+        paths:
+          - funds/funds.py
+          - funds/portfolio/portfolio.py
+          - holdings/account.py
+        done: false
+        note: >
+          Domain functions in these modules are module-level and take
+          the model instance as self, including the RQ jobs.
+          docs/patterns has no note.
 ```
 
 ## Template
