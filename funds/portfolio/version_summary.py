@@ -1,17 +1,86 @@
+import datetime
 import json
 from decimal import Decimal
 from typing import Any
 
 import requests
 from django.conf import settings
+from django.db.models import QuerySet
 
 from funds.portfolio.models import PortfolioVersion
+from holdings.models import HoldingAccountAction, HoldingAccountGeneration
 
 
 def _decimal_str(value: Decimal | None) -> str | None:
     if value is None:
         return None
     return str(value)
+
+
+def _version_date_bounds(
+    version: PortfolioVersion,
+) -> tuple[datetime.date | None, datetime.date | None]:
+    start = version.started_at.date() if version.started_at is not None else None
+    end = version.ended_at.date() if version.ended_at is not None else None
+    return start, end
+
+
+def _actions_during_version(
+    version: PortfolioVersion,
+) -> QuerySet[HoldingAccountAction]:
+    start, end = _version_date_bounds(version)
+    actions = HoldingAccountAction.objects.filter(
+        position__holding_account__portfolio=version.portfolio,
+    ).select_related("position")
+    if start is not None:
+        actions = actions.filter(purchased_on__gte=start)
+    if end is not None:
+        actions = actions.filter(purchased_on__lte=end)
+    return actions.order_by("purchased_on", "action")
+
+
+def _generations_during_version(
+    version: PortfolioVersion,
+) -> QuerySet[HoldingAccountGeneration]:
+    start, end = _version_date_bounds(version)
+    generations = HoldingAccountGeneration.objects.filter(
+        position__holding_account__portfolio=version.portfolio,
+    ).select_related("position")
+    if start is not None:
+        generations = generations.filter(date__gte=start)
+    if end is not None:
+        generations = generations.filter(date__lte=end)
+    return generations.order_by("date", "event")
+
+
+def _action_rows(version: PortfolioVersion) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for action in _actions_during_version(version):
+        rows.append(
+            {
+                "ticker": action.position.ticker_symbol,
+                "date": action.purchased_on.isoformat(),
+                "action": action.action,
+                "quantity": _decimal_str(action.quantity),
+                "price": _decimal_str(action.price),
+            }
+        )
+    return rows
+
+
+def _generation_rows(version: PortfolioVersion) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for generation in _generations_during_version(version):
+        rows.append(
+            {
+                "ticker": generation.position.ticker_symbol,
+                "date": generation.date.isoformat(),
+                "event": generation.event,
+                "amount": _decimal_str(generation.amount),
+                "cost_basis": _decimal_str(generation.cost_basis),
+            }
+        )
+    return rows
 
 
 def version_summary_context(version: PortfolioVersion) -> dict[str, Any]:
@@ -40,6 +109,8 @@ def version_summary_context(version: PortfolioVersion) -> dict[str, Any]:
         "change": _decimal_str(version.change),
         "change_percent": _decimal_str(version.change_percent),
         "funds": fund_rows,
+        "position_actions": _action_rows(version),
+        "position_generations": _generation_rows(version),
     }
 
 
@@ -72,6 +143,22 @@ def deterministic_version_summary(version: PortfolioVersion) -> str:
         )
     if fund_bits:
         parts.append("Funds: " + "; ".join(fund_bits) + ".")
+    action_bits: list[str] = []
+    for action in _action_rows(version):
+        action_bits.append(
+            f"{action['action']} {action['quantity']} {action['ticker']} "
+            + f"@ {action['price']} on {action['date']}"
+        )
+    if action_bits:
+        parts.append("Actions: " + "; ".join(action_bits) + ".")
+    generation_bits: list[str] = []
+    for generation in _generation_rows(version):
+        generation_bits.append(
+            f"{generation['event']} {generation['amount']} on "
+            + f"{generation['ticker']} ({generation['date']})"
+        )
+    if generation_bits:
+        parts.append("Generations: " + "; ".join(generation_bits) + ".")
     return " ".join(parts)
 
 
@@ -89,8 +176,9 @@ def _ai_version_summary(version: PortfolioVersion) -> str | None:
     context = version_summary_context(version)
     prompt = (
         "Write a short prose summary of this closed portfolio version. "
-        "Explain what changed over the version using only the JSON facts. "
-        "Do not invent numbers. Keep it to a few sentences.\n\n"
+        "Explain what changed over the version using only the JSON facts, "
+        "including buys, sells, and dividends or other generation events "
+        "when present. Do not invent numbers. Keep it to a few sentences.\n\n"
         f"{json.dumps(context, indent=2)}"
     )
     try:
