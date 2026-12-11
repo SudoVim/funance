@@ -151,6 +151,7 @@ class PortfolioAPITests(PortfolioWorkflowTestCase):
         self.assertEqual(str(self.previous_version.pk), response.data["parent"])
         self.assertEqual(1, len(response.data["fund_versions"]))
         self.assertEqual("Growth", response.data["fund_versions"][0]["fund_name"])
+        self.assertEqual("", response.data["week_summary"])
 
         self.portfolio.refresh_from_db()
         self.previous_version.refresh_from_db()
@@ -158,6 +159,7 @@ class PortfolioAPITests(PortfolioWorkflowTestCase):
         self.assertEqual(str(self.portfolio.active_version_id), response.data["id"])
         self.assertFalse(self.previous_version.active)
         self.assertIsNotNone(self.previous_version.ended_at)
+        self.assertEqual("", self.previous_version.week_summary)
         delay.assert_called_once()
         self.assertEqual(self.previous_version.pk, delay.call_args.args[0].pk)
         self.assertNotEqual(self.fund.active_version_id, self.fund_version.pk)
@@ -190,6 +192,7 @@ class PortfolioAPITests(PortfolioWorkflowTestCase):
             str(self.previous_version.pk), response.data["results"][0]["id"]
         )
         self.assertEqual("500.00000000", response.data["results"][0]["start_value"])
+        self.assertIn("week_summary", response.data["results"][0])
 
         request = self.factory.get(
             "/api/v1/portfolio_weeks",

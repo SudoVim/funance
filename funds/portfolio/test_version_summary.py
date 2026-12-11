@@ -1,0 +1,227 @@
+import datetime
+from decimal import Decimal
+from unittest.mock import patch
+
+import pytz
+from django.test import TestCase, override_settings
+
+from accounts.models import Account
+from funds.models import Fund, FundVersion
+from funds.portfolio.models import Portfolio, PortfolioVersion
+from funds.portfolio.portfolio import create_new_versions
+from funds.portfolio.version_summary import (
+    deterministic_version_summary,
+    summarize_portfolio_version,
+    version_summary_context,
+)
+from holdings.models import (
+    HoldingAccount,
+    HoldingAccountAction,
+    HoldingAccountGeneration,
+    HoldingAccountPosition,
+)
+
+
+class VersionSummaryTests(TestCase):
+    def setUp(self):
+        self.account = Account.objects.create(
+            username="GGreggs",
+            first_name="Greg",
+            last_name="Greggs",
+            email="ggreggs@example.com",
+        )
+        self.portfolio = Portfolio.objects.create(owner=self.account, name="Main")
+        self.holding_account = HoldingAccount.objects.create(
+            owner=self.account,
+            portfolio=self.portfolio,
+            name="Fidelity",
+            number="111",
+        )
+        self.position = HoldingAccountPosition.objects.create(
+            holding_account=self.holding_account,
+            ticker_symbol="AAPL",
+            quantity=Decimal("10"),
+            cost_basis=Decimal("100"),
+        )
+        started = pytz.utc.localize(datetime.datetime(2026, 11, 1, 12, 0, 0))
+        ended = pytz.utc.localize(datetime.datetime(2026, 12, 1, 12, 0, 0))
+        self.version = PortfolioVersion.objects.create(
+            portfolio=self.portfolio,
+            active=True,
+            started_at=started,
+            ended_at=ended,
+            shares=10000,
+            start_cash=Decimal("100"),
+            start_value=Decimal("500"),
+            end_cash=Decimal("120"),
+            end_value=Decimal("550"),
+        )
+        self.portfolio.active_version = self.version
+        self.portfolio.save(update_fields=["active_version"])
+        self.fund = Fund.objects.create(
+            owner=self.account,
+            portfolio=self.portfolio,
+            name="Growth",
+        )
+        self.fund_version = FundVersion.objects.create(
+            fund=self.fund,
+            portfolio_version=self.version,
+            active=True,
+            portfolio_shares=1000,
+            shares=1000,
+            start_value=Decimal("500"),
+            end_value=Decimal("550"),
+        )
+        self.fund.active_version = self.fund_version
+        self.fund.save(update_fields=["active_version"])
+
+        HoldingAccountAction.objects.create(
+            position=self.position,
+            purchased_on=datetime.date(2026, 11, 15),
+            action=HoldingAccountAction.Action.BUY,
+            quantity=Decimal("2"),
+            price=Decimal("12.5"),
+        )
+        HoldingAccountAction.objects.create(
+            position=self.position,
+            purchased_on=datetime.date(2026, 11, 20),
+            action=HoldingAccountAction.Action.SELL,
+            quantity=Decimal("1"),
+            price=Decimal("13"),
+        )
+        HoldingAccountGeneration.objects.create(
+            position=self.position,
+            date=datetime.date(2026, 11, 25),
+            event=HoldingAccountGeneration.Event.DIVIDEND,
+            amount=Decimal("1.25"),
+            cost_basis=Decimal("0"),
+        )
+        # Outside the version window — must not appear in context.
+        HoldingAccountAction.objects.create(
+            position=self.position,
+            purchased_on=datetime.date(2026, 10, 1),
+            action=HoldingAccountAction.Action.BUY,
+            quantity=Decimal("99"),
+            price=Decimal("1"),
+        )
+
+    def test_context_includes_actions_and_dividends_in_window(self):
+        context = version_summary_context(self.version)
+        self.assertEqual("Main", context["portfolio"])
+        self.assertEqual("50", context["change"])
+        self.assertEqual(1, len(context["funds"]))
+        self.assertEqual("Growth", context["funds"][0]["fund"])
+
+        actions = context["position_actions"]
+        self.assertEqual(2, len(actions))
+        self.assertEqual(
+            ["buy", "sell"],
+            [row["action"] for row in actions],
+        )
+        self.assertEqual("AAPL", actions[0]["ticker"])
+        self.assertEqual("2", actions[0]["quantity"])
+
+        generations = context["position_generations"]
+        self.assertEqual(1, len(generations))
+        self.assertEqual("dividend", generations[0]["event"])
+        self.assertEqual("1.25", generations[0]["amount"])
+
+    def test_deterministic_summary_mentions_actions_and_dividends(self):
+        summary = deterministic_version_summary(self.version)
+        self.assertIn("Main", summary)
+        self.assertIn("buy 2 AAPL", summary)
+        self.assertIn("sell 1 AAPL", summary)
+        self.assertIn("dividend 1.25", summary)
+
+    def test_summarize_none_version(self):
+        self.assertEqual(
+            "There was no previous portfolio version to describe.",
+            summarize_portfolio_version(None),
+        )
+
+    @override_settings(XAI_API_KEY="")
+    def test_summarize_falls_back_without_api_key(self):
+        summary = summarize_portfolio_version(self.version)
+        self.assertIn("Main", summary)
+        self.assertIn("dividend 1.25", summary)
+
+    @override_settings(
+        XAI_API_KEY="test-key",
+        XAI_API_URL="https://api.x.ai/v1/chat/completions",
+        XAI_MODEL="grok-3-mini",
+    )
+    @patch("funds.portfolio.version_summary.requests.post")
+    def test_summarize_uses_ai_when_keyed(self, post):
+        post.return_value.raise_for_status.return_value = None
+        post.return_value.json.return_value = {
+            "choices": [{"message": {"content": "AI wrote this summary."}}],
+        }
+        summary = summarize_portfolio_version(self.version)
+        self.assertEqual("AI wrote this summary.", summary)
+        post.assert_called_once()
+        _, kwargs = post.call_args
+        self.assertEqual("Bearer test-key", kwargs["headers"]["Authorization"])
+        self.assertIn("position_actions", kwargs["json"]["messages"][1]["content"])
+
+
+class CreateNewVersionsSummaryTests(TestCase):
+    def setUp(self):
+        self.account = Account.objects.create(
+            username="GGreggs",
+            first_name="Greg",
+            last_name="Greggs",
+            email="ggreggs@example.com",
+        )
+        self.portfolio = Portfolio.objects.create(owner=self.account, name="Main")
+        HoldingAccount.objects.create(
+            owner=self.account,
+            portfolio=self.portfolio,
+            name="Fidelity",
+            number="111",
+        )
+        started = pytz.utc.localize(datetime.datetime(2026, 11, 1, 12, 0, 0))
+        self.previous = PortfolioVersion.objects.create(
+            portfolio=self.portfolio,
+            active=True,
+            started_at=started,
+            shares=10000,
+            start_cash=Decimal("100"),
+            start_value=Decimal("500"),
+        )
+        self.portfolio.active_version = self.previous
+        self.portfolio.save(update_fields=["active_version"])
+        self.fund = Fund.objects.create(
+            owner=self.account,
+            portfolio=self.portfolio,
+            name="Growth",
+        )
+        fund_version = FundVersion.objects.create(
+            fund=self.fund,
+            portfolio_version=self.previous,
+            active=True,
+            portfolio_shares=1000,
+            shares=1000,
+            start_value=Decimal("500"),
+        )
+        self.fund.active_version = fund_version
+        self.fund.save(update_fields=["active_version"])
+
+    @override_settings(XAI_API_KEY="")
+    def test_create_new_versions_writes_summary_on_previous(self):
+        new_version = create_new_versions(self.portfolio)
+        self.previous.refresh_from_db()
+        self.assertFalse(self.previous.active)
+        self.assertNotEqual("", self.previous.week_summary)
+        self.assertIn("Main", self.previous.week_summary)
+        self.assertEqual("", new_version.week_summary)
+
+    def test_create_new_versions_without_previous_leaves_summary_empty(self):
+        portfolio = Portfolio.objects.create(owner=self.account, name="Fresh")
+        HoldingAccount.objects.create(
+            owner=self.account,
+            portfolio=portfolio,
+            name="Cash",
+            number="222",
+        )
+        new_version = create_new_versions(portfolio)
+        self.assertEqual("", new_version.week_summary)
