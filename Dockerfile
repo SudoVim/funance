@@ -1,10 +1,5 @@
 FROM ghcr.io/astral-sh/uv:python3.14-trixie-slim
 
-RUN apt-get -y update && \
-    apt-get -y install vim freetds-dev freetds-bin unixodbc-dev tdsodbc poppler-utils libmagic1 && \
-    apt-get clean && \
-    rm -rf /var/lib/apt/lists/*
-
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     UV_COMPILE_BYTECODE=1 \
