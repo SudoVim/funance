@@ -11,7 +11,7 @@ class Migration(migrations.Migration):
     operations = [
         migrations.AddField(
             model_name="portfolioversion",
-            name="week_summary",
+            name="version_summary",
             field=models.TextField(blank=True, default="", editable=False),
         ),
     ]

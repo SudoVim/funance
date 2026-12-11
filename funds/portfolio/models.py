@@ -284,7 +284,7 @@ class PortfolioVersion(models.Model):
         editable=False,
     )
 
-    week_summary = models.TextField(
+    version_summary = models.TextField(
         blank=True,
         default="",
         editable=False,
