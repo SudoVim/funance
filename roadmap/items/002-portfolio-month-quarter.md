@@ -27,6 +27,9 @@ stack:
   - pr: 110
     branch: cursor/002-admin-month-quarter-3b0d
     base: master
+  - pr: 111
+    branch: cursor/002-api-month-quarter-3b0d
+    base: cursor/002-admin-month-quarter-3b0d
 ---
 
 ## Summary
