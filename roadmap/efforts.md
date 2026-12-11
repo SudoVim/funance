@@ -206,7 +206,7 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
         done: true
         note: >
           Covered by funds/portfolio/test_version_summary.py and
-          funds/test_api.py create/list week_summary assertions.
+          funds/test_api.py create/list version_summary assertions.
       - id: portfolio-performance
         paths:
           - funds/portfolio/performance.py

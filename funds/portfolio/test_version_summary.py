@@ -215,18 +215,18 @@ class CreateNewVersionsSummaryTests(TestCase):
         new_version = create_new_versions(self.portfolio)
         self.previous.refresh_from_db()
         self.assertFalse(self.previous.active)
-        self.assertEqual("", self.previous.week_summary)
-        self.assertEqual("", new_version.week_summary)
+        self.assertEqual("", self.previous.version_summary)
+        self.assertEqual("", new_version.version_summary)
         delay.assert_called_once()
         queued = delay.call_args.args[0]
         self.assertEqual(self.previous.pk, queued.pk)
 
     @override_settings(XAI_API_KEY="")
-    def test_write_version_summary_job_fills_week_summary(self):
+    def test_write_version_summary_job_fills_summary(self):
         write_version_summary(self.previous)
         self.previous.refresh_from_db()
-        self.assertNotEqual("", self.previous.week_summary)
-        self.assertIn("Main", self.previous.week_summary)
+        self.assertNotEqual("", self.previous.version_summary)
+        self.assertIn("Main", self.previous.version_summary)
 
     @patch("funds.portfolio.portfolio.write_version_summary.delay")
     def test_create_new_versions_without_previous_leaves_summary_empty(self, delay):
@@ -238,5 +238,5 @@ class CreateNewVersionsSummaryTests(TestCase):
             number="222",
         )
         new_version = create_new_versions(portfolio)
-        self.assertEqual("", new_version.week_summary)
+        self.assertEqual("", new_version.version_summary)
         delay.assert_not_called()
