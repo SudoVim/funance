@@ -81,8 +81,8 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
     pattern. Do not set status to verified yourself. Use docs/patterns;
     a replacement documentation system is its own change.
   gap:
-    done: 1
-    total: 7
+    done: 0
+    total: 6
     places:
       - id: statement-date-from-filename
         paths:
@@ -137,16 +137,45 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
           reads FundVersion, not a column on Fund. The same is true of
           position_value, budget, and budget_delta. docs/patterns has
           no note.
-      - id: module-level-self
+- id: rename-module-level-self
+  kind: refactor
+  applies_to:
+    - funds/funds.py
+    - funds/portfolio/portfolio.py
+    - holdings/account.py
+  action: >
+    Rename the first parameter of module-level domain functions from
+    `self` to a name that matches the model (`portfolio`, `fund`,
+    `holding_account`, `fund_version`, and so on). Keep the functions
+    module-level; do not turn them into model methods in passing.
+  limit: >
+    Only rename parameters in functions you are already editing. Do not
+    rename an entire module unless this pull request already touches
+    most of those call sites. Update AGENTS.md only when the edited
+    sentence would otherwise stay wrong.
+  gap:
+    done: 0
+    total: 3
+    places:
+      - id: funds-funds
         paths:
           - funds/funds.py
-          - funds/portfolio/portfolio.py
-          - holdings/account.py
-        done: true
+        done: false
         note: >
-          Domain functions in these modules are module-level and take
-          the model instance as self, including the RQ jobs.
-          Documented in docs/patterns/module-level-self.md (proposed).
+          Module-level helpers and RQ jobs still take `self`.
+      - id: portfolio-portfolio
+        paths:
+          - funds/portfolio/portfolio.py
+        done: false
+        note: >
+          `create_new_versions` uses `portfolio`; other helpers in this
+          file still take `self`.
+      - id: holdings-account
+        paths:
+          - holdings/account.py
+        done: false
+        note: >
+          Module-level helpers and RQ jobs still take `self`.
 ```
 
 ## Template

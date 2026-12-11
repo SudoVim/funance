@@ -7,23 +7,10 @@ from django.db.models import prefetch_related_objects
 from django_helpers.prefetch import prefetch
 from funds.funds import activate, create_new_version
 from funds.models import FundVersion
-from funds.portfolio.models import Portfolio, PortfolioVersion, PortfolioWeek
+from funds.portfolio.models import Portfolio, PortfolioVersion
+from funds.portfolio.version_summary import summarize_portfolio_version
 from tickers.models import Ticker
 from tickers.tickers import query_daily, query_info
-
-
-def week_summary_from_previous_week(week: PortfolioWeek | None) -> str:
-    """
-    Build the prose summary stored on a new :class:`PortfolioVersion`.
-    """
-    if week is None:
-        return "There was no previous week to describe."
-    return (
-        f"For the week of {week.date}: "
-        f"sale profit {week.sale_profit}, "
-        f"generation profit {week.generation_profit}, "
-        f"net cost basis {week.net_cost_basis}."
-    )
 
 
 def update_tickers(self: Portfolio) -> None:
@@ -69,22 +56,22 @@ def apply_suggestions(self: PortfolioVersion) -> None:
     )
 
 
-def create_new_versions(self: Portfolio) -> PortfolioVersion:
+def create_new_versions(portfolio: Portfolio) -> PortfolioVersion:
     prefetch_related_objects(
-        [self],
+        [portfolio],
         *(Portfolio.Prefetch.AvailableCash | Portfolio.Prefetch.PositionValue),
     )
 
     now = pytz.utc.localize(datetime.datetime.now())
-    new_portfolio_version = self.versions.create(
-        parent=self.active_version,
+    previous_version = portfolio.active_version
+    new_portfolio_version = portfolio.versions.create(
+        parent=previous_version,
         active=True,
         started_at=now,
-        shares=self.shares,
-        confidence_shift_percentage=self.confidence_shift_percentage,
-        week_summary=week_summary_from_previous_week(self.weeks.first()),
+        shares=portfolio.shares,
+        confidence_shift_percentage=portfolio.confidence_shift_percentage,
     )
-    for fund in self.funds.all():
+    for fund in portfolio.funds.all():
         if not fund.active_version:
             continue
         new_version = create_new_version(fund.active_version, new_portfolio_version)
@@ -94,22 +81,24 @@ def create_new_versions(self: Portfolio) -> PortfolioVersion:
     update_version_start_cash(new_portfolio_version, save=False)
     new_portfolio_version.save(update_fields=["start_value", "start_cash"])
 
-    if self.active_version:
-        self.active_version.active = False
-        self.active_version.ended_at = now
-        update_version_end_value(self.active_version, save=False)
-        update_version_end_cash(self.active_version, save=False)
-        self.active_version.save(
+    if previous_version:
+        previous_version.active = False
+        previous_version.ended_at = now
+        update_version_end_value(previous_version, save=False)
+        update_version_end_cash(previous_version, save=False)
+        previous_version.week_summary = summarize_portfolio_version(previous_version)
+        previous_version.save(
             update_fields=[
                 "active",
                 "ended_at",
                 "end_value",
                 "end_cash",
+                "week_summary",
             ]
         )
 
-    self.active_version = new_portfolio_version
-    self.save(update_fields=["active_version"])
+    portfolio.active_version = new_portfolio_version
+    portfolio.save(update_fields=["active_version"])
     return new_portfolio_version
 
 
