@@ -175,6 +175,11 @@ ELASTICSEARCH_USERNAME = os.getenv("ELASTICSEARCH_USERNAME", "elastic")
 ELASTICSEARCH_PASSWORD = os.getenv("ELASTICSEARCH_PASSWORD", "")
 ELASTICSEARCH_INDEX_PREFIX = os.getenv("ELASTICSEARCH_PREFIX", "funance-")
 
+# Optional xAI/Grok key for portfolio version summaries. Empty skips the AI call.
+XAI_API_KEY = os.getenv("XAI_API_KEY", "")
+XAI_API_URL = os.getenv("XAI_API_URL", "https://api.x.ai/v1/chat/completions")
+XAI_MODEL = os.getenv("XAI_MODEL", "grok-3-mini")
+
 FUNANCE_DATA_CONFIG_VALUES["elasticsearch.url"] = ELASTICSEARCH_URL
 FUNANCE_DATA_CONFIG_VALUES["elasticsearch.username"] = ELASTICSEARCH_USERNAME
 FUNANCE_DATA_CONFIG_VALUES["elasticsearch.password"] = ELASTICSEARCH_PASSWORD

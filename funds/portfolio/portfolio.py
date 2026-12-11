@@ -8,6 +8,7 @@ from django_helpers.prefetch import prefetch
 from funds.funds import activate, create_new_version
 from funds.models import FundVersion
 from funds.portfolio.models import Portfolio, PortfolioVersion
+from funds.portfolio.version_summary import write_version_summary
 from tickers.models import Ticker
 from tickers.tickers import query_daily, query_info
 
@@ -55,21 +56,22 @@ def apply_suggestions(self: PortfolioVersion) -> None:
     )
 
 
-def create_new_versions(self: Portfolio) -> PortfolioVersion:
+def create_new_versions(portfolio: Portfolio) -> PortfolioVersion:
     prefetch_related_objects(
-        [self],
+        [portfolio],
         *(Portfolio.Prefetch.AvailableCash | Portfolio.Prefetch.PositionValue),
     )
 
     now = pytz.utc.localize(datetime.datetime.now())
-    new_portfolio_version = self.versions.create(
-        parent=self.active_version,
+    previous_version = portfolio.active_version
+    new_portfolio_version = portfolio.versions.create(
+        parent=previous_version,
         active=True,
         started_at=now,
-        shares=self.shares,
-        confidence_shift_percentage=self.confidence_shift_percentage,
+        shares=portfolio.shares,
+        confidence_shift_percentage=portfolio.confidence_shift_percentage,
     )
-    for fund in self.funds.all():
+    for fund in portfolio.funds.all():
         if not fund.active_version:
             continue
         new_version = create_new_version(fund.active_version, new_portfolio_version)
@@ -79,12 +81,12 @@ def create_new_versions(self: Portfolio) -> PortfolioVersion:
     update_version_start_cash(new_portfolio_version, save=False)
     new_portfolio_version.save(update_fields=["start_value", "start_cash"])
 
-    if self.active_version:
-        self.active_version.active = False
-        self.active_version.ended_at = now
-        update_version_end_value(self.active_version, save=False)
-        update_version_end_cash(self.active_version, save=False)
-        self.active_version.save(
+    if previous_version:
+        previous_version.active = False
+        previous_version.ended_at = now
+        update_version_end_value(previous_version, save=False)
+        update_version_end_cash(previous_version, save=False)
+        previous_version.save(
             update_fields=[
                 "active",
                 "ended_at",
@@ -92,9 +94,10 @@ def create_new_versions(self: Portfolio) -> PortfolioVersion:
                 "end_cash",
             ]
         )
+        write_version_summary.delay(previous_version)
 
-    self.active_version = new_portfolio_version
-    self.save(update_fields=["active_version"])
+    portfolio.active_version = new_portfolio_version
+    portfolio.save(update_fields=["active_version"])
     return new_portfolio_version
 
 

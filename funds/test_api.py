@@ -137,7 +137,8 @@ class PortfolioAPITests(PortfolioWorkflowTestCase):
         self.assertEqual({"detail": "queued"}, response.data)
         update_tickers.assert_called_once_with(self.portfolio)
 
-    def test_create_new_versions_snapshots_the_previous_version(self):
+    @patch("funds.portfolio.portfolio.write_version_summary.delay")
+    def test_create_new_versions_snapshots_the_previous_version(self, delay):
         request = self.factory.post(
             f"/api/v1/portfolios/{self.portfolio.pk}/create_new_versions"
         )
@@ -150,6 +151,7 @@ class PortfolioAPITests(PortfolioWorkflowTestCase):
         self.assertEqual(str(self.previous_version.pk), response.data["parent"])
         self.assertEqual(1, len(response.data["fund_versions"]))
         self.assertEqual("Growth", response.data["fund_versions"][0]["fund_name"])
+        self.assertEqual("", response.data["version_summary"])
 
         self.portfolio.refresh_from_db()
         self.previous_version.refresh_from_db()
@@ -157,6 +159,9 @@ class PortfolioAPITests(PortfolioWorkflowTestCase):
         self.assertEqual(str(self.portfolio.active_version_id), response.data["id"])
         self.assertFalse(self.previous_version.active)
         self.assertIsNotNone(self.previous_version.ended_at)
+        self.assertEqual("", self.previous_version.version_summary)
+        delay.assert_called_once()
+        self.assertEqual(self.previous_version.pk, delay.call_args.args[0].pk)
         self.assertNotEqual(self.fund.active_version_id, self.fund_version.pk)
 
     def test_previous_version_and_weeks_are_readable(self):
@@ -187,6 +192,7 @@ class PortfolioAPITests(PortfolioWorkflowTestCase):
             str(self.previous_version.pk), response.data["results"][0]["id"]
         )
         self.assertEqual("500.00000000", response.data["results"][0]["start_value"])
+        self.assertIn("version_summary", response.data["results"][0])
 
         request = self.factory.get(
             "/api/v1/portfolio_weeks",

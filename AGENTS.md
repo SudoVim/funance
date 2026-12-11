@@ -152,6 +152,6 @@ Owner rules below still apply to every pull request in the stack. `done` counts 
 
 ## Owner rules
 
-- Do not add tests. Existing tests stay; do not write new ones.
+- Add or update tests for behavior you change. Existing tests stay. The `write-tests` effort in `roadmap/efforts.md` is the ongoing reminder.
 - Split work into small, individually reviewable PRs.
 - Keep PR descriptions to a few lines: what changed, and anything the reviewer needs to know.

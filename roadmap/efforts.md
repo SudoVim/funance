@@ -82,7 +82,7 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
     a replacement documentation system is its own change.
   gap:
     done: 0
-    total: 7
+    total: 6
     places:
       - id: statement-date-from-filename
         paths:
@@ -137,16 +137,112 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
           reads FundVersion, not a column on Fund. The same is true of
           position_value, budget, and budget_delta. docs/patterns has
           no note.
-      - id: module-level-self
+- id: rename-module-level-self
+  kind: refactor
+  applies_to:
+    - funds/funds.py
+    - funds/portfolio/portfolio.py
+    - holdings/account.py
+  action: >
+    Rename the first parameter of module-level domain functions from
+    `self` to a name that matches the model (`portfolio`, `fund`,
+    `holding_account`, `fund_version`, and so on). Keep the functions
+    module-level; do not turn them into model methods in passing.
+  limit: >
+    Only rename parameters in functions you are already editing. Do not
+    rename an entire module unless this pull request already touches
+    most of those call sites. Update AGENTS.md only when the edited
+    sentence would otherwise stay wrong.
+  gap:
+    done: 0
+    total: 3
+    places:
+      - id: funds-funds
         paths:
           - funds/funds.py
+        done: false
+        note: >
+          Module-level helpers and RQ jobs still take `self`.
+      - id: portfolio-portfolio
+        paths:
           - funds/portfolio/portfolio.py
+        done: false
+        note: >
+          `create_new_versions` uses `portfolio`; other helpers in this
+          file still take `self`.
+      - id: holdings-account
+        paths:
           - holdings/account.py
         done: false
         note: >
-          Domain functions in these modules are module-level and take
-          the model instance as self, including the RQ jobs.
-          docs/patterns has no note.
+          Module-level helpers and RQ jobs still take `self`.
+- id: write-tests
+  kind: testing
+  applies_to:
+    - accounts
+    - api
+    - funance
+    - funds
+    - holdings
+    - tickers
+  action: >
+    When you change behavior, add or update tests that cover that
+    behavior. Prefer `test_*.py` next to the code, using the existing
+    Django `TestCase`, APIRequestFactory, and factory patterns. Keep
+    existing tests; extend them when the contract changes.
+  limit: >
+    Only tests for behavior this pull request already changes. A broad
+    backfill of uncovered modules is its own change unless you are
+    already editing that place and can cover it without ballooning the
+    PR. Do not add flaky live-network tests; mock external APIs.
+  gap:
+    done: 1
+    total: 6
+    places:
+      - id: portfolio-version-summary
+        paths:
+          - funds/portfolio/version_summary.py
+          - funds/portfolio/portfolio.py
+        done: true
+        note: >
+          Covered by funds/portfolio/test_version_summary.py and
+          funds/test_api.py create/list version_summary assertions.
+      - id: portfolio-performance
+        paths:
+          - funds/portfolio/performance.py
+        done: false
+        note: >
+          Weekly performance sync has API queue coverage only; the
+          Performance math module itself is untested.
+      - id: funds-domain
+        paths:
+          - funds/funds.py
+          - funds/confidence.py
+          - funds/version_actions.py
+        done: false
+        note: >
+          Fund versioning, confidence rollups, and version actions lack
+          direct unit tests.
+      - id: holdings-fidelity
+        paths:
+          - holdings/fidelity.py
+        done: false
+        note: >
+          Statement and activity parsers have no dedicated tests.
+      - id: holdings-account-sync
+        paths:
+          - holdings/account.py
+        done: false
+        note: >
+          parse/sync and shore_up_buy_actions are thinly covered via
+          API/account tests.
+      - id: tickers-query
+        paths:
+          - tickers
+        done: false
+        note: >
+          Ticker query jobs and price updates have little automated
+          coverage outside the submodule stores.
 ```
 
 ## Template
