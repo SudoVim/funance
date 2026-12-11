@@ -110,9 +110,9 @@ class PortfolioAPITests(PortfolioWorkflowTestCase):
         self.assertEqual([str(self.fund.pk)], row["funds"])
         self.assertEqual("100.0000", row["available_cash"])
 
-    @patch("funds.api.sync_performance_weeks")
+    @patch("funds.api.sync_performance")
     def test_sync_performance_queues_the_portfolio(self, job):
-        job.delay.return_value.id = "week-job"
+        job.delay.return_value.id = "performance-job"
         request = self.factory.post(
             f"/api/v1/portfolios/{self.portfolio.pk}/sync_performance"
         )
@@ -121,7 +121,9 @@ class PortfolioAPITests(PortfolioWorkflowTestCase):
             request, pk=self.portfolio.pk
         )
         self.assertEqual(202, response.status_code)
-        self.assertEqual({"detail": "queued", "job_id": "week-job"}, response.data)
+        self.assertEqual(
+            {"detail": "queued", "job_id": "performance-job"}, response.data
+        )
         job.delay.assert_called_once_with(self.portfolio)
 
     @patch("funds.api.update_tickers")

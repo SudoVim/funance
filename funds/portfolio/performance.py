@@ -1,10 +1,18 @@
 import datetime
+from collections.abc import Callable
 from decimal import Decimal
+from typing import Protocol, TypeVar
 
 from django.db.models import QuerySet
 from django_rq import job
 
-from funds.portfolio.models import Portfolio, PortfolioWeek
+from funds.portfolio.models import (
+    Portfolio,
+    PortfolioMonth,
+    PortfolioPerformancePeriod,
+    PortfolioQuarter,
+    PortfolioWeek,
+)
 from holdings.models import (
     HoldingAccountAction,
     HoldingAccountGeneration,
@@ -13,6 +21,15 @@ from holdings.models import (
 from holdings.positions.action_list import ActionList
 from holdings.positions.generation_list import GenerationList
 from holdings.positions.sale_list import SaleList
+
+PeriodT = TypeVar("PeriodT", bound=PortfolioPerformancePeriod)
+PeriodT_co = TypeVar("PeriodT_co", bound=PortfolioPerformancePeriod, covariant=True)
+
+
+class PeriodGetOrCreate(Protocol[PeriodT_co]):
+    def get_or_create(
+        self, defaults: dict[str, object] | None = None, **kwargs: object
+    ) -> tuple[PeriodT_co, bool]: ...
 
 
 class PerformanceQuery:
@@ -126,36 +143,138 @@ class Performance:
         return self.sale_profit + self.generation_profit
 
 
-@job("default")
-def sync_performance_weeks(self: Portfolio) -> None:
+def align_week_start(date: datetime.date) -> datetime.date:
+    if date.weekday() != 0:
+        return date - datetime.timedelta(days=date.weekday())
+    return date
+
+
+def align_month_start(date: datetime.date) -> datetime.date:
+    return date.replace(day=1)
+
+
+def align_quarter_start(date: datetime.date) -> datetime.date:
+    quarter_start_month = ((date.month - 1) // 3) * 3 + 1
+    return date.replace(month=quarter_start_month, day=1)
+
+
+def next_week_start(date: datetime.date) -> datetime.date:
+    return date + datetime.timedelta(days=7)
+
+
+def next_month_start(date: datetime.date) -> datetime.date:
+    if date.month == 12:
+        return datetime.date(date.year + 1, 1, 1)
+    return datetime.date(date.year, date.month + 1, 1)
+
+
+def next_quarter_start(date: datetime.date) -> datetime.date:
+    if date.month == 10:
+        return datetime.date(date.year + 1, 1, 1)
+    return datetime.date(date.year, date.month + 3, 1)
+
+
+def _first_action_date(portfolio: Portfolio) -> datetime.date | None:
     first_action = (
         HoldingAccountAction.objects.filter(
-            position__holding_account__portfolio=self,
+            position__holding_account__portfolio=portfolio,
         )
         .order_by("purchased_on")
         .first()
     )
     if first_action is None:
+        return None
+    return first_action.purchased_on
+
+
+def sync_performance_periods(
+    portfolio: Portfolio,
+    periods: PeriodGetOrCreate[PeriodT],
+    align_start: Callable[[datetime.date], datetime.date],
+    next_start: Callable[[datetime.date], datetime.date],
+    sync_one: Callable[[PeriodT], object],
+    recent_days: int,
+) -> None:
+    """
+    Ensure period rows from the first action through today, and enqueue sync
+    for new rows and recent periods within ``recent_days``.
+    """
+    first_date = _first_action_date(portfolio)
+    if first_date is None:
         return
 
-    date = first_action.purchased_on
-    if date.weekday() != 0:
-        date = date - datetime.timedelta(days=date.weekday())
-
+    date = align_start(first_date)
     today = datetime.date.today()
     while date <= today:
-        week, created = self.weeks.get_or_create(date=date)
-        if created or (today - date).days < 14:
-            sync_performance_week.delay(week)
+        period, created = periods.get_or_create(date=date)
+        if created or (today - date).days < recent_days:
+            _ = sync_one(period)
 
-        date += datetime.timedelta(days=7)
+        date = next_start(date)
 
 
-@job("low")
-def sync_performance_week(self: PortfolioWeek) -> None:
+def write_performance_period(self: PortfolioPerformancePeriod) -> None:
     performance = self.performance
     self.sale_profit = performance.sale_profit
     self.sale_interest = performance.sale_interest
     self.generation_profit = performance.generation_profit
     self.net_cost_basis = performance.actions.net_cost_basis()
     self.save()
+
+
+@job("default")
+def sync_performance(self: Portfolio) -> None:
+    sync_performance_weeks(self)
+    sync_performance_months(self)
+    sync_performance_quarters(self)
+
+
+@job("default")
+def sync_performance_weeks(self: Portfolio) -> None:
+    sync_performance_periods(
+        self,
+        self.weeks,
+        align_week_start,
+        next_week_start,
+        sync_performance_week.delay,
+        recent_days=14,
+    )
+
+
+@job("default")
+def sync_performance_months(self: Portfolio) -> None:
+    sync_performance_periods(
+        self,
+        self.months,
+        align_month_start,
+        next_month_start,
+        sync_performance_month.delay,
+        recent_days=62,
+    )
+
+
+@job("default")
+def sync_performance_quarters(self: Portfolio) -> None:
+    sync_performance_periods(
+        self,
+        self.quarters,
+        align_quarter_start,
+        next_quarter_start,
+        sync_performance_quarter.delay,
+        recent_days=186,
+    )
+
+
+@job("low")
+def sync_performance_week(self: PortfolioWeek) -> None:
+    write_performance_period(self)
+
+
+@job("low")
+def sync_performance_month(self: PortfolioMonth) -> None:
+    write_performance_period(self)
+
+
+@job("low")
+def sync_performance_quarter(self: PortfolioQuarter) -> None:
+    write_performance_period(self)
