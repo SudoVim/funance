@@ -81,7 +81,7 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
     pattern. Do not set status to verified yourself. Use docs/patterns;
     a replacement documentation system is its own change.
   gap:
-    done: 0
+    done: 1
     total: 7
     places:
       - id: statement-date-from-filename
@@ -142,11 +142,11 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
           - funds/funds.py
           - funds/portfolio/portfolio.py
           - holdings/account.py
-        done: false
+        done: true
         note: >
           Domain functions in these modules are module-level and take
           the model instance as self, including the RQ jobs.
-          docs/patterns has no note.
+          Documented in docs/patterns/module-level-self.md (proposed).
 ```
 
 ## Template

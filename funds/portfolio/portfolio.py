@@ -7,9 +7,23 @@ from django.db.models import prefetch_related_objects
 from django_helpers.prefetch import prefetch
 from funds.funds import activate, create_new_version
 from funds.models import FundVersion
-from funds.portfolio.models import Portfolio, PortfolioVersion
+from funds.portfolio.models import Portfolio, PortfolioVersion, PortfolioWeek
 from tickers.models import Ticker
 from tickers.tickers import query_daily, query_info
+
+
+def week_summary_from_previous_week(week: PortfolioWeek | None) -> str:
+    """
+    Build the prose summary stored on a new :class:`PortfolioVersion`.
+    """
+    if week is None:
+        return "There was no previous week to describe."
+    return (
+        f"For the week of {week.date}: "
+        f"sale profit {week.sale_profit}, "
+        f"generation profit {week.generation_profit}, "
+        f"net cost basis {week.net_cost_basis}."
+    )
 
 
 def update_tickers(self: Portfolio) -> None:
@@ -68,6 +82,7 @@ def create_new_versions(self: Portfolio) -> PortfolioVersion:
         started_at=now,
         shares=self.shares,
         confidence_shift_percentage=self.confidence_shift_percentage,
+        week_summary=week_summary_from_previous_week(self.weeks.first()),
     )
     for fund in self.funds.all():
         if not fund.active_version:
