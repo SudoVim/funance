@@ -1,6 +1,5 @@
-import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 from django.contrib import admin
 from django.db.models import QuerySet
@@ -13,7 +12,14 @@ from django_helpers.admin_filters import format_dollars, format_percent
 from django_helpers.links import get_admin_change_url, get_admin_list_url
 from django_helpers.prefetch import prefetch
 from funds.models import Fund, FundVersion
-from funds.portfolio.models import Portfolio, PortfolioVersion, PortfolioWeek
+from funds.portfolio.models import (
+    Portfolio,
+    PortfolioMonth,
+    PortfolioPerformancePeriod,
+    PortfolioQuarter,
+    PortfolioVersion,
+    PortfolioWeek,
+)
 from funds.portfolio.performance import sync_performance
 from funds.portfolio.portfolio import (
     create_new_versions,
@@ -147,6 +153,24 @@ class PortfolioAdmin(DHModelAdmin[Portfolio]):
                         "Weekly",
                     )
                 ],
+                [
+                    self.generate_link(
+                        get_admin_list_url(
+                            PortfolioMonth,
+                            {"portfolio__id__exact": obj.pk},
+                        ),
+                        "Monthly",
+                    )
+                ],
+                [
+                    self.generate_link(
+                        get_admin_list_url(
+                            PortfolioQuarter,
+                            {"portfolio__id__exact": obj.pk},
+                        ),
+                        "Quarterly",
+                    )
+                ],
             ],
         )
 
@@ -227,8 +251,7 @@ class PortfolioAdmin(DHModelAdmin[Portfolio]):
         return self.redirect_referrer(request)
 
 
-@admin.register(PortfolioWeek)
-class PortfolioWeekAdmin(DHModelAdmin[PortfolioWeek]):
+class PortfolioPerformancePeriodAdmin(DHModelAdmin[PortfolioPerformancePeriod]):
     list_display = (
         "date",
         "portfolio",
@@ -240,7 +263,10 @@ class PortfolioWeekAdmin(DHModelAdmin[PortfolioWeek]):
     )
     readonly_fields = ("links",)
 
-    def links(self, obj: PortfolioWeek) -> str:
+    def links(self, obj: PortfolioPerformancePeriod) -> str:
+        start = obj.date.strftime("%Y-%m-%d")
+        end = obj.period_end.strftime("%Y-%m-%d")
+        portfolio_id = cast("Portfolio", getattr(obj, "portfolio")).pk
         return format_html_join(
             " | ",
             "{}",
@@ -250,11 +276,9 @@ class PortfolioWeekAdmin(DHModelAdmin[PortfolioWeek]):
                         get_admin_list_url(
                             HoldingAccountAction,
                             {
-                                "position__holding_account__portfolio__id__exact": obj.portfolio.pk,
-                                "purchased_on__gte": obj.date.strftime("%Y-%m-%d"),
-                                "purchased_on__lt": (
-                                    obj.date + datetime.timedelta(days=7)
-                                ).strftime("%Y-%m-%d"),
+                                "position__holding_account__portfolio__id__exact": portfolio_id,
+                                "purchased_on__gte": start,
+                                "purchased_on__lt": end,
                             },
                         ),
                         "Actions",
@@ -265,11 +289,9 @@ class PortfolioWeekAdmin(DHModelAdmin[PortfolioWeek]):
                         get_admin_list_url(
                             HoldingAccountSale,
                             {
-                                "position__holding_account__portfolio__id__exact": obj.portfolio.pk,
-                                "sale_date__gte": obj.date.strftime("%Y-%m-%d"),
-                                "sale_date__lt": (
-                                    obj.date + datetime.timedelta(days=7)
-                                ).strftime("%Y-%m-%d"),
+                                "position__holding_account__portfolio__id__exact": portfolio_id,
+                                "sale_date__gte": start,
+                                "sale_date__lt": end,
                             },
                         ),
                         "Sales",
@@ -280,11 +302,9 @@ class PortfolioWeekAdmin(DHModelAdmin[PortfolioWeek]):
                         get_admin_list_url(
                             HoldingAccountGeneration,
                             {
-                                "position__holding_account__portfolio__id__exact": obj.portfolio.pk,
-                                "date__gte": obj.date.strftime("%Y-%m-%d"),
-                                "date__lt": (
-                                    obj.date + datetime.timedelta(days=7)
-                                ).strftime("%Y-%m-%d"),
+                                "position__holding_account__portfolio__id__exact": portfolio_id,
+                                "date__gte": start,
+                                "date__lt": end,
                             },
                         ),
                         "Generations",
@@ -292,6 +312,21 @@ class PortfolioWeekAdmin(DHModelAdmin[PortfolioWeek]):
                 ],
             ],
         )
+
+
+@admin.register(PortfolioWeek)
+class PortfolioWeekAdmin(PortfolioPerformancePeriodAdmin):
+    pass
+
+
+@admin.register(PortfolioMonth)
+class PortfolioMonthAdmin(PortfolioPerformancePeriodAdmin):
+    pass
+
+
+@admin.register(PortfolioQuarter)
+class PortfolioQuarterAdmin(PortfolioPerformancePeriodAdmin):
+    pass
 
 
 class FundVersionInline(DHModelTabularInline[FundVersion]):
