@@ -52,6 +52,8 @@ class Portfolio(models.Model):
     holding_accounts: QuerySet[HoldingAccount]  # pyright: ignore[reportUninitializedInstanceVariable]
     versions: QuerySet["PortfolioVersion"]  # pyright: ignore[reportUninitializedInstanceVariable]
     weeks: QuerySet["PortfolioWeek"]  # pyright: ignore[reportUninitializedInstanceVariable]
+    months: QuerySet["PortfolioMonth"]  # pyright: ignore[reportUninitializedInstanceVariable]
+    quarters: QuerySet["PortfolioQuarter"]  # pyright: ignore[reportUninitializedInstanceVariable]
 
     class Prefetch:
         AvailableCash = prefetch(
@@ -499,6 +501,49 @@ class PortfolioWeek(PortfolioPerformancePeriod):
     @override
     def period_end(self) -> datetime.date:
         return self.date + datetime.timedelta(days=7)
+
+    class Meta(PortfolioPerformancePeriod.Meta):
+        unique_together = (
+            "portfolio",
+            "date",
+        )
+
+
+class PortfolioMonth(PortfolioPerformancePeriod):
+    portfolio = models.ForeignKey["Portfolio"](
+        "Portfolio",
+        on_delete=models.CASCADE,
+        related_name="months",
+    )
+
+    @property
+    @override
+    def period_end(self) -> datetime.date:
+        if self.date.month == 12:
+            return datetime.date(self.date.year + 1, 1, 1)
+        return datetime.date(self.date.year, self.date.month + 1, 1)
+
+    class Meta(PortfolioPerformancePeriod.Meta):
+        unique_together = (
+            "portfolio",
+            "date",
+        )
+
+
+class PortfolioQuarter(PortfolioPerformancePeriod):
+    portfolio = models.ForeignKey["Portfolio"](
+        "Portfolio",
+        on_delete=models.CASCADE,
+        related_name="quarters",
+    )
+
+    @property
+    @override
+    def period_end(self) -> datetime.date:
+        quarter_start_month = ((self.date.month - 1) // 3) * 3 + 1
+        if quarter_start_month == 10:
+            return datetime.date(self.date.year + 1, 1, 1)
+        return datetime.date(self.date.year, quarter_start_month + 3, 1)
 
     class Meta(PortfolioPerformancePeriod.Meta):
         unique_together = (
