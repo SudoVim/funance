@@ -14,7 +14,7 @@ from django_helpers.links import get_admin_change_url, get_admin_list_url
 from django_helpers.prefetch import prefetch
 from funds.models import Fund, FundVersion
 from funds.portfolio.models import Portfolio, PortfolioVersion, PortfolioWeek
-from funds.portfolio.performance import sync_performance_weeks
+from funds.portfolio.performance import sync_performance
 from funds.portfolio.portfolio import (
     create_new_versions,
     reset_shares_to_value,
@@ -223,7 +223,7 @@ class PortfolioAdmin(DHModelAdmin[Portfolio]):
             )
             return self.redirect_referrer(request)
 
-        sync_performance_weeks.delay(obj)
+        sync_performance.delay(obj)
         return self.redirect_referrer(request)
 
 

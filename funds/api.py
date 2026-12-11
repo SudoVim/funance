@@ -18,7 +18,7 @@ from funds.models import Fund, FundVersion, FundVersionAllocation
 from funds.portfolio.available_interest import portfolio_interest, ticker_interest
 from funds.portfolio.fund_activity import fund_activity as fund_activity_payload
 from funds.portfolio.models import Portfolio, PortfolioVersion, PortfolioWeek
-from funds.portfolio.performance import sync_performance_weeks
+from funds.portfolio.performance import sync_performance
 from funds.portfolio.portfolio import create_new_versions, update_tickers
 from funds.version_actions import (
     apply_portfolio_share_action,
@@ -195,7 +195,7 @@ class PortfolioViewSet(
     @action(detail=True, methods=["post"])
     def sync_performance(self, request: Request, pk: str | None = None) -> Response:
         portfolio = self.get_object()
-        job = sync_performance_weeks.delay(portfolio)
+        job = sync_performance.delay(portfolio)
         return Response(
             {"detail": "queued", "job_id": job.id},
             status=status.HTTP_202_ACCEPTED,
