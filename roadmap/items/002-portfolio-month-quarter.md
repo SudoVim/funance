@@ -14,7 +14,10 @@ after: []
 overlaps: []
 claimed_by: "bc-6faec100-85fe-40f1-a52d-f73a19c93b0d"
 claimed_at: "2026-12-11"
-stack: []
+stack:
+  - pr: 106
+    branch: cursor/002-claim-3b0d
+    base: master
 ---
 
 ## Summary
