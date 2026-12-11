@@ -17,6 +17,9 @@ stack:
   - pr: 100
     branch: cursor/001-claim-baa3
     base: master
+  - pr: 101
+    branch: cursor/001-fill-week-summary-baa3
+    base: cursor/001-claim-baa3
 ---
 
 ## Summary

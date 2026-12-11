@@ -342,6 +342,7 @@ class PortfolioVersionSerializer(serializers.ModelSerializer):
             "current_value",
             "change",
             "change_percent",
+            "week_summary",
             "fund_versions",
             "created_at",
             "updated_at",
