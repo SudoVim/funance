@@ -18,8 +18,9 @@ the previous version with end value and end cash, and enqueues
 ``write_version_summary`` for that previous version.
 
 ``write_version_summary`` in ``funds/portfolio/version_summary.py`` stores
-prose on ``PortfolioVersion.version_summary``. With ``XAI_API_KEY`` set it
-asks the configured model. Otherwise, and when that call fails, it uses
+prose on ``PortfolioVersion.version_summary``. The prose is written from
+``portfolio_version_report``. With ``XAI_API_KEY`` set it asks the
+configured model. Otherwise, and when that call fails, it uses
 ``deterministic_version_summary``.
 
 Admin buttons on ``PortfolioAdmin`` are ``update_tickers``,
@@ -28,6 +29,25 @@ Admin buttons on ``PortfolioAdmin`` are ``update_tickers``,
 ``update_tickers``, ``sync_performance``, and ``create_new_versions`` as
 ``POST`` actions, plus read-only interest and activity routes. See
 :doc:`api`.
+
+Reporting on a version
+----------------------
+
+``portfolio_version`` in ``funance/reporting.py`` names
+``portfolio_version_report``. That function is the source of truth for
+what happened on a ``PortfolioVersion``. ``version_summary_context``
+calls it. The stored prose and the deterministic fallback both read it.
+A fact it does not return is added to the function, with a test.
+
+``version_summary`` is the stored prose. It stays empty while the version
+is active. ``GET /api/v1/portfolio_versions/`` returns that field. The
+report still returns the facts for an open version.
+
+The report includes cash and value, each fund's shares, version action,
+and ``share_delta`` against the parent fund, allocation actions, and the
+buys, sells, and cash events in the version's dates. Each trade has its
+notional and the funds that allocate that symbol. ``share_delta`` is the
+change in shares from the parent. It is not ``modify_shares``.
 
 Performance periods
 -------------------

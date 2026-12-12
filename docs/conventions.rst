@@ -49,6 +49,19 @@ totals. Models expose ``Prefetch`` classes built with
 misspelled. Pattern id ``misspelled-allocation-prefetch``. Leave the class
 name in place.
 
+Reporting
+---------
+
+``funance/reporting.py`` lists reporting applications. Each id names one
+function. That function is the source of truth for the application's
+facts. Call it, or ``report_for(application)``. A fact it does not
+return is added to that function, with a test. Do not assemble a second
+report. Pattern id ``reporting-application``.
+
+``portfolio_version`` is
+``funds.portfolio.version_summary.portfolio_version_report``. See
+:doc:`portfolio`.
+
 Patterns catalog
 ----------------
 

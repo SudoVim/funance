@@ -6,7 +6,7 @@ Funance tracks brokerage purchases over time and turns them into fund and portfo
 
 | Path | Role |
 | --- | --- |
-| `funance/` | Settings, root URLs, Elasticsearch client, RQ scheduler command |
+| `funance/` | Settings, root URLs, Elasticsearch client, RQ scheduler command, reporting catalog (`funance/reporting.py`) |
 | `api/` | Mounts `/api/v1/` |
 | `accounts/` | Custom user model `Account` (`AUTH_USER_MODEL`) |
 | `tickers/` | One row per symbol. PK is `symbol` (max 10). `current_price` is denormalized here |
@@ -135,6 +135,7 @@ Dependabot updates GitHub Actions and uv weekly.
 - Formatting and lint are Ruff. `make format` fixes import order (`I`) and formats. Black is installed and unused by the Makefile and CI. Ruff ignores `F401`, `F403`, and `E741` everywhere, and `F841` in `test_*.py`.
 - Typecheck with `basedpyright --warnings`. `mypy.ini` exists; CI does not run mypy. `pyrightconfig.json` excludes tests, factories, migrations, `subs/`, `funance_data`, and `django_helpers`, and turns off several reports (`Any`, unused parameters, import cycles). Use `typing_extensions.override`. `manage.py` applies `django_stubs_ext.monkeypatch()`.
 - `notes/` is scratch, not documentation. Proposed work goes in `roadmap/items/`.
+- Reporting facts for an application come from the function named in `funance/reporting.py`. That function is the source of truth. Call it, or `report_for(application)`. A fact it does not return is added to that function, with a test. Do not assemble a second report. Pattern id `reporting-application`.
 - Non-obvious patterns live in `docs/patterns/`, and each note says that it is non-obvious. Coding and review agents ask a human to verify a pattern (`status: verified` on that note) before using it. Until then it stays `proposed`. Keeping those notes current is the `document-nonobvious-patterns` effort in `roadmap/efforts.md`.
 - `DEBUG` is on and `SECRET_KEY` is hardcoded. The local database password is `password`.
 

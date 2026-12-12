@@ -6,11 +6,12 @@ import pytz
 from django.test import TestCase, override_settings
 
 from accounts.models import Account
-from funds.models import Fund, FundVersion
+from funds.models import Fund, FundVersion, FundVersionAllocation
 from funds.portfolio.models import Portfolio, PortfolioVersion
 from funds.portfolio.portfolio import create_new_versions
 from funds.portfolio.version_summary import (
     deterministic_version_summary,
+    portfolio_version_report,
     summarize_portfolio_version,
     version_summary_context,
     write_version_summary,
@@ -21,6 +22,7 @@ from holdings.models import (
     HoldingAccountGeneration,
     HoldingAccountPosition,
 )
+from tickers.models import Ticker
 
 
 class VersionSummaryTests(TestCase):
@@ -75,6 +77,75 @@ class VersionSummaryTests(TestCase):
         )
         self.fund.active_version = self.fund_version
         self.fund.save(update_fields=["active_version"])
+        parent_started = pytz.utc.localize(datetime.datetime(2026, 10, 1, 12, 0, 0))
+        self.parent_version = PortfolioVersion.objects.create(
+            portfolio=self.portfolio,
+            active=False,
+            started_at=parent_started,
+            ended_at=started,
+            shares=10000,
+            start_cash=Decimal("80"),
+            start_value=Decimal("400"),
+            end_cash=Decimal("100"),
+            end_value=Decimal("500"),
+        )
+        self.version.parent = self.parent_version
+        self.version.save(update_fields=["parent"])
+        self.parent_fund_version = FundVersion.objects.create(
+            fund=self.fund,
+            portfolio_version=self.parent_version,
+            portfolio_shares=900,
+            version_action=FundVersion.VersionAction.HOLD,
+            modify_shares=0,
+            shares=1000,
+            start_value=Decimal("400"),
+            end_value=Decimal("500"),
+        )
+        self.fund_version.version_action = FundVersion.VersionAction.HOLD_AND_ADD
+        self.fund_version.modify_shares = 25
+        self.fund_version.save(update_fields=["version_action", "modify_shares"])
+        self.ticker = Ticker.objects.create(
+            symbol="AAPL", current_price=Decimal("12.5")
+        )
+        Ticker.objects.create(symbol="MSFT", current_price=Decimal("10"))
+        Ticker.objects.create(symbol="WM", current_price=Decimal("20"))
+        FundVersionAllocation.objects.create(
+            version=self.parent_fund_version,
+            ticker=self.ticker,
+            version_action=FundVersionAllocation.VersionAction.FLOAT,
+            shares=80,
+        )
+        FundVersionAllocation.objects.create(
+            version=self.parent_fund_version,
+            ticker_id="MSFT",
+            version_action=FundVersionAllocation.VersionAction.FLOAT,
+            shares=10,
+        )
+        FundVersionAllocation.objects.create(
+            version=self.parent_fund_version,
+            ticker_id="WM",
+            version_action=FundVersionAllocation.VersionAction.FLOAT,
+            shares=4,
+        )
+        FundVersionAllocation.objects.create(
+            version=self.fund_version,
+            ticker=self.ticker,
+            version_action=FundVersionAllocation.VersionAction.HOLD,
+            modify_shares=0,
+            shares=100,
+        )
+        FundVersionAllocation.objects.create(
+            version=self.fund_version,
+            ticker_id="MSFT",
+            version_action=FundVersionAllocation.VersionAction.FLOAT,
+            shares=10,
+        )
+        FundVersionAllocation.objects.create(
+            version=self.fund_version,
+            ticker_id="WM",
+            version_action=FundVersionAllocation.VersionAction.FLOAT,
+            shares=5,
+        )
 
         HoldingAccountAction.objects.create(
             position=self.position,
@@ -126,6 +197,55 @@ class VersionSummaryTests(TestCase):
         self.assertEqual(1, len(generations))
         self.assertEqual("dividend", generations[0]["event"])
         self.assertEqual(Decimal("1.25"), Decimal(generations[0]["amount"]))
+        self.assertEqual(["Growth"], generations[0]["funds"])
+        self.assertEqual(
+            Decimal("1.25"),
+            Decimal(context["generation_totals"]["dividend"]),
+        )
+
+        fund = context["funds"][0]
+        self.assertEqual("HOLD_AND_ADD", fund["version_action"])
+        self.assertEqual(25, fund["modify_shares"])
+        self.assertEqual(900, fund["parent_portfolio_shares"])
+        self.assertEqual(100, fund["share_delta"])
+        self.assertEqual(Decimal("25"), Decimal(context["buy_notional"]))
+        self.assertEqual(Decimal("13"), Decimal(context["sell_notional"]))
+        self.assertEqual(["Growth"], actions[0]["funds"])
+        self.assertEqual(Decimal("25"), Decimal(actions[0]["notional"]))
+
+        by_ticker = {row["ticker"]: row for row in context["allocation_actions"]}
+        self.assertEqual({"AAPL", "WM"}, set(by_ticker))
+        self.assertEqual("HOLD", by_ticker["AAPL"]["version_action"])
+        self.assertEqual(20, by_ticker["AAPL"]["share_delta"])
+        self.assertEqual(1, by_ticker["WM"]["share_delta"])
+        self.assertEqual(
+            portfolio_version_report(self.version),
+            version_summary_context(self.version),
+        )
+
+    def test_open_version_includes_actions_after_the_start_date(self):
+        self.version.ended_at = None
+        self.version.save(update_fields=["ended_at"])
+        HoldingAccountAction.objects.create(
+            position=self.position,
+            purchased_on=datetime.date(2026, 12, 15),
+            action=HoldingAccountAction.Action.BUY,
+            quantity=Decimal("1"),
+            price=Decimal("10"),
+        )
+        report = portfolio_version_report(self.version)
+        dates = [row["date"] for row in report["position_actions"]]
+        self.assertIn("2026-12-15", dates)
+        self.assertNotIn("2026-10-01", dates)
+        self.assertIsNone(report["ended_at"])
+
+    def test_version_without_parent_keeps_non_float_allocations(self):
+        self.version.parent = None
+        self.version.save(update_fields=["parent"])
+        report = portfolio_version_report(self.version)
+        tickers = {row["ticker"] for row in report["allocation_actions"]}
+        self.assertEqual({"AAPL"}, tickers)
+        self.assertIsNone(report["funds"][0]["share_delta"])
 
     def test_deterministic_summary_mentions_actions_and_dividends(self):
         summary = deterministic_version_summary(self.version)
@@ -176,7 +296,10 @@ class VersionSummaryTests(TestCase):
         self.assertEqual("grok-4.7", kwargs["json"]["model"])
         self.assertFalse(kwargs["json"]["store"])
         self.assertEqual({"effort": "low"}, kwargs["json"]["reasoning"])
-        self.assertIn("position_actions", kwargs["json"]["input"][1]["content"])
+        content = kwargs["json"]["input"][1]["content"]
+        self.assertIn("position_actions", content)
+        self.assertIn("allocation_actions", content)
+        self.assertIn("share_delta", content)
 
     @override_settings(
         XAI_API_KEY="test-key",

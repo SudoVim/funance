@@ -41,7 +41,9 @@ What to open
   ``create_new_versions``.
 * **Week, month, or quarter performance.** ``funds/portfolio/performance.py``
   and :doc:`portfolio`.
-* **Closed-version prose.** ``funds/portfolio/version_summary.py``.
+* **A reporting application.** ``funance/reporting.py``. The named
+  function is the source of truth. A new fact is added there. See
+  :doc:`conventions`.
 * **Ticker prices.** ``tickers/tickers.py`` and :doc:`tickers`. Historical
   bars live in Elasticsearch through ``funance_data``, not in Postgres.
 * **An HTTP route.** ``funds/api.py`` and ``holdings/api.py``
