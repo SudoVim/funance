@@ -8,6 +8,7 @@ from django.conf import settings
 from django.db.models import QuerySet
 from django_rq import job
 
+from funds.models import FundVersion, FundVersionAllocation
 from funds.portfolio.models import PortfolioVersion
 from holdings.models import HoldingAccountAction, HoldingAccountGeneration
 
@@ -54,52 +55,184 @@ def _generations_during_version(
     return generations.order_by("date", "event")
 
 
-def _action_rows(version: PortfolioVersion) -> list[dict[str, Any]]:
+def _funds_by_ticker(version: PortfolioVersion) -> dict[str, list[str]]:
+    funds_by_ticker: dict[str, list[str]] = {}
+    allocations = FundVersionAllocation.objects.filter(
+        version__portfolio_version=version,
+    ).select_related("version__fund", "ticker")
+    for allocation in allocations:
+        names = funds_by_ticker.setdefault(allocation.ticker.symbol, [])
+        name = allocation.version.fund.name
+        if name not in names:
+            names.append(name)
+    for names in funds_by_ticker.values():
+        names.sort()
+    return funds_by_ticker
+
+
+def _action_rows(
+    version: PortfolioVersion,
+    funds_by_ticker: dict[str, list[str]],
+) -> tuple[list[dict[str, Any]], Decimal, Decimal]:
     rows: list[dict[str, Any]] = []
+    buy_total = Decimal("0")
+    sell_total = Decimal("0")
     for action in _actions_during_version(version):
+        notional = action.quantity * action.price
+        if action.action == HoldingAccountAction.Action.BUY:
+            buy_total += notional
+        elif action.action == HoldingAccountAction.Action.SELL:
+            sell_total += notional
+        symbol = action.position.ticker_symbol
         rows.append(
             {
-                "ticker": action.position.ticker_symbol,
+                "ticker": symbol,
                 "date": action.purchased_on.isoformat(),
                 "action": action.action,
                 "quantity": _decimal_str(action.quantity),
                 "price": _decimal_str(action.price),
+                "notional": _decimal_str(notional),
+                "funds": funds_by_ticker.get(symbol, []),
             }
         )
-    return rows
+    return rows, buy_total, sell_total
 
 
-def _generation_rows(version: PortfolioVersion) -> list[dict[str, Any]]:
+def _generation_rows(
+    version: PortfolioVersion,
+    funds_by_ticker: dict[str, list[str]],
+) -> tuple[list[dict[str, Any]], dict[str, Decimal]]:
     rows: list[dict[str, Any]] = []
+    totals: dict[str, Decimal] = {}
     for generation in _generations_during_version(version):
+        amount = generation.amount
+        totals[generation.event] = totals.get(generation.event, Decimal("0")) + amount
+        symbol = generation.position.ticker_symbol
         rows.append(
             {
-                "ticker": generation.position.ticker_symbol,
+                "ticker": symbol,
                 "date": generation.date.isoformat(),
                 "event": generation.event,
-                "amount": _decimal_str(generation.amount),
+                "amount": _decimal_str(amount),
                 "cost_basis": _decimal_str(generation.cost_basis),
+                "funds": funds_by_ticker.get(symbol, []),
             }
         )
-    return rows
+    return rows, totals
 
 
-def version_summary_context(version: PortfolioVersion) -> dict[str, Any]:
-    """
-    Collect the closed version's numbers for summarization.
-    """
-    fund_rows: list[dict[str, Any]] = []
-    for fund_version in version.fund_versions.select_related("fund").all():
-        fund_rows.append(
+def _fund_rows(version: PortfolioVersion) -> list[dict[str, Any]]:
+    parents: dict[Any, FundVersion] = {}
+    parent_version = version.parent
+    if parent_version is not None:
+        parents = {
+            fund_version.fund.pk: fund_version
+            for fund_version in parent_version.fund_versions.select_related("fund")
+        }
+    rows: list[dict[str, Any]] = []
+    fund_versions = version.fund_versions.select_related("fund").order_by("fund__name")
+    for fund_version in fund_versions:
+        parent = parents.get(fund_version.fund.pk)
+        share_delta = None
+        if parent is not None:
+            share_delta = fund_version.portfolio_shares - parent.portfolio_shares
+        rows.append(
             {
                 "fund": fund_version.fund.name,
                 "portfolio_shares": fund_version.portfolio_shares,
                 "start_value": _decimal_str(fund_version.start_value),
                 "end_value": _decimal_str(fund_version.end_value),
+                "version_action": fund_version.version_action,
+                "modify_shares": fund_version.modify_shares,
+                "parent_portfolio_shares": (
+                    None if parent is None else parent.portfolio_shares
+                ),
+                "parent_version_action": (
+                    None if parent is None else parent.version_action
+                ),
+                "parent_modify_shares": None
+                if parent is None
+                else parent.modify_shares,
+                "share_delta": share_delta,
             }
         )
+    return rows
+
+
+def _include_allocation(
+    version_has_parent: bool,
+    allocation: FundVersionAllocation,
+    parent: FundVersionAllocation | None,
+) -> bool:
+    if allocation.version_action != FundVersionAllocation.VersionAction.FLOAT:
+        return True
+    if not version_has_parent:
+        return False
+    if parent is None:
+        return True
+    return (
+        parent.shares != allocation.shares
+        or parent.version_action != allocation.version_action
+        or parent.modify_shares != allocation.modify_shares
+    )
+
+
+def _allocation_rows(version: PortfolioVersion) -> list[dict[str, Any]]:
+    parents: dict[tuple[Any, str], FundVersionAllocation] = {}
+    parent_version = version.parent
+    if parent_version is not None:
+        parent_rows = FundVersionAllocation.objects.filter(
+            version__portfolio_version=parent_version,
+        ).select_related("version__fund", "ticker")
+        parents = {(row.version.fund.pk, row.ticker.symbol): row for row in parent_rows}
+    rows: list[dict[str, Any]] = []
+    allocations = (
+        FundVersionAllocation.objects.filter(version__portfolio_version=version)
+        .select_related("version__fund", "ticker")
+        .order_by("version__fund__name", "ticker__symbol")
+    )
+    for allocation in allocations:
+        parent = parents.get((allocation.version.fund.pk, allocation.ticker.symbol))
+        if not _include_allocation(parent_version is not None, allocation, parent):
+            continue
+        share_delta = None
+        if parent is not None:
+            share_delta = allocation.shares - parent.shares
+        rows.append(
+            {
+                "fund": allocation.version.fund.name,
+                "ticker": allocation.ticker.symbol,
+                "version_action": allocation.version_action,
+                "modify_shares": allocation.modify_shares,
+                "shares": allocation.shares,
+                "parent_shares": None if parent is None else parent.shares,
+                "parent_version_action": (
+                    None if parent is None else parent.version_action
+                ),
+                "parent_modify_shares": (
+                    None if parent is None else parent.modify_shares
+                ),
+                "share_delta": share_delta,
+            }
+        )
+    return rows
+
+
+def portfolio_version_report(version: PortfolioVersion) -> dict[str, Any]:
+    """
+    Facts for the ``portfolio_version`` reporting application.
+
+    Registered in ``funance.reporting``. This return value is the source
+    of truth. A new fact is added here. ``version_summary`` stays empty
+    until the version closes. ``share_delta`` is portfolio shares minus
+    the parent fund's shares. It is not ``modify_shares``.
+    """
+    funds_by_ticker = _funds_by_ticker(version)
+    actions, buy_total, sell_total = _action_rows(version, funds_by_ticker)
+    generations, generation_totals = _generation_rows(version, funds_by_ticker)
     return {
         "portfolio": version.portfolio.name,
+        "active": version.active,
         "started_at": version.started_at.isoformat() if version.started_at else None,
         "ended_at": version.ended_at.isoformat() if version.ended_at else None,
         "shares": version.shares,
@@ -109,57 +242,80 @@ def version_summary_context(version: PortfolioVersion) -> dict[str, Any]:
         "end_value": _decimal_str(version.end_value),
         "change": _decimal_str(version.change),
         "change_percent": _decimal_str(version.change_percent),
-        "funds": fund_rows,
-        "position_actions": _action_rows(version),
-        "position_generations": _generation_rows(version),
+        "funds": _fund_rows(version),
+        "allocation_actions": _allocation_rows(version),
+        "position_actions": actions,
+        "buy_notional": _decimal_str(buy_total),
+        "sell_notional": _decimal_str(sell_total),
+        "position_generations": generations,
+        "generation_totals": {
+            event: _decimal_str(generation_totals[event])
+            for event in sorted(generation_totals)
+        },
     }
+
+
+def version_summary_context(version: PortfolioVersion) -> dict[str, Any]:
+    """
+    Alias of :func:`portfolio_version_report`.
+    """
+    return portfolio_version_report(version)
 
 
 def deterministic_version_summary(version: PortfolioVersion) -> str:
     """
     Prose fallback when no AI key is configured or the AI call fails.
     """
+    report = portfolio_version_report(version)
     parts = [
-        f"Portfolio version for {version.portfolio.name}",
+        f"Portfolio version for {report['portfolio']}",
     ]
-    if version.started_at is not None:
-        parts.append(f"started {version.started_at.date()}")
-    if version.ended_at is not None:
-        parts.append(f"ended {version.ended_at.date()}")
-    start_end = (
-        f"start value {_decimal_str(version.start_value)}, "
-        + f"end value {_decimal_str(version.end_value)}, "
-        + f"start cash {_decimal_str(version.start_cash)}, "
-        + f"end cash {_decimal_str(version.end_cash)}, "
-        + f"change {_decimal_str(version.change)}."
+    started_at = report["started_at"]
+    ended_at = report["ended_at"]
+    if isinstance(started_at, str):
+        parts.append(f"started {started_at[:10]}")
+    if isinstance(ended_at, str):
+        parts.append(f"ended {ended_at[:10]}")
+    parts.append(
+        f"start value {report['start_value']}, "
+        + f"end value {report['end_value']}, "
+        + f"start cash {report['start_cash']}, "
+        + f"end cash {report['end_cash']}, "
+        + f"change {report['change']}."
     )
-    parts.append(start_end)
     fund_bits: list[str] = []
-    for fund_version in version.fund_versions.select_related("fund").all():
+    for fund in report["funds"]:
         fund_bits.append(
-            f"{fund_version.fund.name}: "
-            + f"{_decimal_str(fund_version.start_value)} -> "
-            + f"{_decimal_str(fund_version.end_value)} "
-            + f"({fund_version.portfolio_shares} shares)"
+            f"{fund['fund']}: {fund['start_value']} -> {fund['end_value']} "
+            + f"({fund['portfolio_shares']} shares, {fund['version_action']}, "
+            + f"delta {fund['share_delta']})"
         )
     if fund_bits:
         parts.append("Funds: " + "; ".join(fund_bits) + ".")
     action_bits: list[str] = []
-    for action in _action_rows(version):
+    for action in report["position_actions"]:
         action_bits.append(
             f"{action['action']} {action['quantity']} {action['ticker']} "
-            + f"@ {action['price']} on {action['date']}"
+            + f"@ {action['price']} ({action['notional']}) on {action['date']}"
         )
     if action_bits:
         parts.append("Actions: " + "; ".join(action_bits) + ".")
     generation_bits: list[str] = []
-    for generation in _generation_rows(version):
+    for generation in report["position_generations"]:
         generation_bits.append(
             f"{generation['event']} {generation['amount']} on "
             + f"{generation['ticker']} ({generation['date']})"
         )
     if generation_bits:
         parts.append("Generations: " + "; ".join(generation_bits) + ".")
+    allocation_bits: list[str] = []
+    for allocation in report["allocation_actions"]:
+        allocation_bits.append(
+            f"{allocation['fund']} {allocation['ticker']} "
+            + f"{allocation['version_action']} {allocation['modify_shares']}"
+        )
+    if allocation_bits:
+        parts.append("Allocation actions: " + "; ".join(allocation_bits) + ".")
     return " ".join(parts)
 
 
@@ -218,12 +374,15 @@ def _ai_version_summary(version: PortfolioVersion) -> str | None:
     )
     model = getattr(settings, "XAI_MODEL", "grok-4.7")
     effort = getattr(settings, "XAI_REASONING_EFFORT", "low") or "low"
-    context = version_summary_context(version)
+    context = portfolio_version_report(version)
     prompt = (
-        "Write a short prose summary of this closed portfolio version. "
-        "Explain what changed over the version using only the JSON facts, "
-        "including buys, sells, and dividends or other generation events "
-        "when present. Do not invent numbers. Keep it to a few sentences.\n\n"
+        "Write a short prose summary of this portfolio version. "
+        "Explain what changed using only the JSON facts. Include buys, "
+        "sells, and dividends or other generation events when present. "
+        "Include fund share deltas and allocation actions when present. "
+        "share_delta is the change in portfolio shares from the parent "
+        "fund, not modify_shares. Do not invent numbers. Keep it to a "
+        "few sentences.\n\n"
         f"{json.dumps(context, indent=2)}"
     )
     try:

@@ -81,9 +81,19 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
     pattern. Do not set status to verified yourself. Use docs/patterns;
     a replacement documentation system is its own change.
   gap:
-    done: 0
-    total: 6
+    done: 1
+    total: 7
     places:
+      - id: reporting-application
+        paths:
+          - funance/reporting.py
+          - funds/portfolio/version_summary.py
+          - docs/patterns/reporting-application.md
+        done: true
+        note: >
+          funance/reporting.py is the catalog. Each application has one
+          function, and a new fact is added there. portfolio_version is
+          the first application. The note is proposed.
       - id: statement-date-from-filename
         paths:
           - holdings/fidelity.py
@@ -196,8 +206,8 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
     already editing that place and can cover it without ballooning the
     PR. Do not add flaky live-network tests; mock external APIs.
   gap:
-    done: 1
-    total: 6
+    done: 2
+    total: 7
     places:
       - id: portfolio-version-summary
         paths:
@@ -205,8 +215,16 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
           - funds/portfolio/portfolio.py
         done: true
         note: >
-          Covered by funds/portfolio/test_version_summary.py and
-          funds/test_api.py create/list version_summary assertions.
+          Covered by funds/portfolio/test_version_summary.py, including
+          portfolio_version_report, and funds/test_api.py create/list
+          version_summary assertions.
+      - id: reporting-catalog
+        paths:
+          - funance/reporting.py
+        done: true
+        note: >
+          report_for and the unknown-application error are covered by
+          funance/test_reporting.py.
       - id: portfolio-performance
         paths:
           - funds/portfolio/performance.py

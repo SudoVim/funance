@@ -41,11 +41,9 @@ What to open
   ``create_new_versions``.
 * **Week, month, or quarter performance.** ``funds/portfolio/performance.py``
   and :doc:`portfolio`.
-* **Closed-version prose.** ``funds/portfolio/version_summary.py``.
-* **Activity on an open portfolio version.** ``version_summary`` is
-  empty until the version closes. Read holding-account actions and
-  generations in its date window, and compare fund versions to the
-  parent. See :doc:`portfolio`.
+* **A reporting application.** ``funance/reporting.py``. The named
+  function is the source of truth. A new fact is added there. See
+  :doc:`conventions`.
 * **Ticker prices.** ``tickers/tickers.py`` and :doc:`tickers`. Historical
   bars live in Elasticsearch through ``funance_data``, not in Postgres.
 * **An HTTP route.** ``funds/api.py`` and ``holdings/api.py``
