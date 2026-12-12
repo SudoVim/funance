@@ -29,6 +29,49 @@ Admin buttons on ``PortfolioAdmin`` are ``update_tickers``,
 ``POST`` actions, plus read-only interest and activity routes. See
 :doc:`api`.
 
+Reading activity on a version
+-----------------------------
+
+``version_summary`` is filled when a version closes. The latest version
+is usually still active, so that field is empty. Read the holding-account
+rows and the fund-version diff yourself. With the compose stack already
+up, the non-interactive shell is ``docker compose exec -T web python
+manage.py shell``. ``make shell`` starts a new container.
+
+#. Load the portfolio by ``name``. Ordering on ``PortfolioVersion`` is
+   ``-created_at``, so the first row for that portfolio is the latest.
+   An active row has ``ended_at`` null and an empty ``version_summary``.
+#. Compare ``fund_versions`` to ``parent.fund_versions`` on ``fund_id``.
+   ``create_new_version`` in ``funds/funds.py`` copies
+   ``portfolio_shares``, ``version_action``, and ``modify_shares``, so a
+   row that still matches the parent was carried forward. A different
+   ``portfolio_shares`` is a change made on this version.
+   ``apply_portfolio_share_action`` resets shares to value before it
+   adds or removes ``modify_shares`` for ``HOLD``, ``HOLD_AND_ADD``, and
+   ``HOLD_AND_REMOVE``. The share delta against the parent is not
+   ``modify_shares``.
+#. Read allocation actions from ``FundVersionAllocation``. The fund
+   version FK is ``version`` (related name ``allocations``). Filter with
+   ``version__portfolio_version``. ``FLOAT`` is the default. ``HOLD``,
+   ``BUY``, ``SELL_REALLOCATE_SHARES``, and ``SELL_REMOVE_SHARES`` are
+   the actions set on a position. An action that matches the parent
+   allocation was copied with the version. A brokerage sale in this
+   window is a separate row. See the next step.
+#. Brokerage buys and sells, and cash events, are the activity inside
+   the version's dates. ``_action_rows`` and ``_generation_rows`` in
+   ``funds/portfolio/version_summary.py`` apply that window.
+   ``started_at`` and ``ended_at`` are cut to calendar dates. An open
+   version has no end, so the filter is ``purchased_on`` (or generation
+   ``date``) on or after the start date, with no upper bound. Notional
+   for an action is ``quantity`` times ``price``.
+#. Map a traded symbol to its fund with ``FundVersionAllocation`` on
+   this portfolio version: ``ticker`` and ``version.fund``.
+
+``version_summary_context`` collects the same fund rows, actions, and
+generations for the closed-version prose. On an open version those
+helpers are the read path, and the prose field stays blank until the
+next ``create_new_versions`` closes this one.
+
 Performance periods
 -------------------
 
