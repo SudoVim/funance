@@ -61,6 +61,10 @@ format:
 	uv run ruff check --select I --fix
 	uv run ruff format
 
+.PHONY: docs
+docs:
+	uv run sphinx-build -W -b html docs docs/_build/html
+
 .PHONY: fastci
 fastci: format lint test-fast
 

@@ -47,9 +47,14 @@ lint = [
     "djangorestframework-types",
     "django-types",
 ]
+docs = [
+    "furo>=2024.8.6",
+    "sphinx>=8.1,<10",
+]
 dev = [
     { include-group = "test" },
     { include-group = "lint" },
+    { include-group = "docs" },
     "pip-check-updates<0.24,>=0.23.0",
 ]
 

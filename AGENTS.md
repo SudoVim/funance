@@ -17,6 +17,7 @@ Funance tracks brokerage purchases over time and turns them into fund and portfo
 | `subs/SudoVim/funance-data` | Git submodule. Package `funance_data`: Elasticsearch stores for ticker info and daily OHLC |
 | `subs/SudoVim/django-helpers` | Git submodule. Package `django_helpers`: admin base classes, prefetch helper, admin links |
 | `roadmap/` | Claimable work items and ongoing efforts. See Roadmap and ongoing efforts |
+| `docs/` | Sphinx reference for coding agents. Start at `docs/index.rst`. `make docs` writes HTML to `docs/_build/html` |
 | `docs/patterns/` | Non-obvious patterns. Ask a human to verify one before using it |
 
 Historical prices are not in Postgres. `Ticker.daily` / `Ticker.info` read `funance_data` (`TickerDailyStore`, `TickerInfoStore`). `./index.py` creates those indices. It does not start Django. Django copies ES settings into `funance_data` config only after settings load.
@@ -88,7 +89,7 @@ Uploaded statements land under `data/holding_account_documents/` (`data/*` is gi
 
 ## Commands
 
-Makefile targets (Docker for app/test; host `uv` for format/lint):
+Makefile targets (Docker for app/test; host `uv` for format, lint, and docs):
 
 ```bash
 make build          # docker compose build
@@ -102,6 +103,7 @@ make lint           # host: ruff check, then basedpyright --warnings
 make test           # manage.py test (in compose)
 make test-fast      # manage.py test --parallel (in compose)
 make fastci         # format, lint, test-fast
+make docs           # host: sphinx-build -W HTML into docs/_build/html
 ```
 
 Host-side, matching CI (Postgres must be reachable; set `DB_HOST` if it is not `db`):
@@ -114,6 +116,7 @@ uv run ruff check
 uv run basedpyright --warnings
 uv run python manage.py makemigrations --check
 uv run python manage.py test --noinput
+uv run sphinx-build -W -b html docs docs/_build/html
 ```
 
 ## CI
