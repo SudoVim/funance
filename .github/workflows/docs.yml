@@ -2,11 +2,6 @@ name: Docs
 
 on:
   pull_request:
-    types:
-      - opened
-      - synchronize
-      - reopened
-      - closed
   push:
     branches:
       - master
@@ -17,7 +12,6 @@ concurrency:
 
 jobs:
   publish:
-    if: github.event_name == 'push' || github.event.action != 'closed'
     runs-on: ubuntu-22.04
     permissions:
       contents: read
@@ -101,125 +95,8 @@ jobs:
           preview=$(cat preview-url.txt)
           production=$(cat production-url.txt)
           marker="<!-- funance-docs-preview -->"
-          body=$(printf '%s\nDocumentation preview: %s\n\nMerging this pull request removes this address and publishes %s\n' \
+          body=$(printf '%s\nDocumentation preview: %s\n\nThis address stays up. Netlify deletes older deploys for it after 30 days and keeps the latest one. Merging publishes %s\n' \
             "$marker" "$preview" "$production")
-          existing=$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" \
-            --jq ".[] | select(.body | contains(\"${marker}\")) | .id" | head -n 1)
-          if [ -n "$existing" ]; then
-            gh api --method PATCH "repos/${REPO}/issues/comments/${existing}" -f body="$body" > /dev/null
-          else
-            gh api --method POST "repos/${REPO}/issues/${PR_NUMBER}/comments" -f body="$body" > /dev/null
-          fi
-
-  cleanup:
-    if: github.event.action == 'closed' && github.event.pull_request.merged == true
-    runs-on: ubuntu-22.04
-    permissions:
-      pull-requests: write
-    steps:
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Remove the pull request preview
-        env:
-          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
-          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          npm install --global netlify-cli@25.6.0
-          python3 - <<'PY'
-          import json
-          import os
-          import re
-          import subprocess
-          import time
-          from pathlib import Path
-
-          site_id = os.environ["NETLIFY_SITE_ID"]
-          alias = f"pr-{os.environ['PR_NUMBER']}"
-          if re.fullmatch(r"pr-[1-9][0-9]*", alias) is None:
-              raise SystemExit(f"refusing alias {alias}")
-
-          def list_deploys():
-              raw = subprocess.check_output(
-                  [
-                      "netlify",
-                      "api",
-                      "listSiteDeploys",
-                      "--data",
-                      json.dumps(
-                          {
-                              "site_id": site_id,
-                              "branch": alias,
-                              "per_page": 100,
-                              "page": 1,
-                          }
-                      ),
-                  ],
-                  text=True,
-              )
-              data = json.loads(raw) if raw.strip() else []
-              if not isinstance(data, list):
-                  raise SystemExit("deploy list was not a list")
-              return data
-
-          def delete_matching():
-              removed = 0
-              for _ in range(10):
-                  ids = []
-                  for deploy in list_deploys():
-                      if deploy.get("context") == "production":
-                          raise SystemExit(
-                              "refusing to continue; a production deploy was listed"
-                          )
-                      if (
-                          deploy.get("branch") == alias
-                          and deploy.get("context") == "branch-deploy"
-                          and deploy.get("id")
-                      ):
-                          ids.append(deploy["id"])
-                  if not ids:
-                      return removed
-                  for deploy_id in ids:
-                      subprocess.check_call(
-                          [
-                              "netlify",
-                              "api",
-                              "deleteDeploy",
-                              "--data",
-                              json.dumps({"deploy_id": deploy_id}),
-                          ]
-                      )
-                      removed += 1
-                      print(f"deleted {deploy_id}")
-              raise SystemExit(f"deploys for {alias} remained after 10 passes")
-
-          removed = delete_matching()
-          time.sleep(30)
-          removed += delete_matching()
-          print(f"removed {removed} deploys for {alias}")
-
-          raw = subprocess.check_output(
-              [
-                  "netlify",
-                  "api",
-                  "getSite",
-                  "--data",
-                  json.dumps({"site_id": site_id}),
-              ],
-              text=True,
-          )
-          production = json.loads(raw).get("ssl_url") or ""
-          Path("production-url.txt").write_text(production)
-          PY
-          production=$(cat production-url.txt)
-          marker="<!-- funance-docs-preview -->"
-          body=$(printf '%s\nThe documentation preview for this pull request was removed when it merged.\n\nProduction docs: %s\n' \
-            "$marker" "$production")
           existing=$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" \
             --jq ".[] | select(.body | contains(\"${marker}\")) | .id" | head -n 1)
           if [ -n "$existing" ]; then
