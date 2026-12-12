@@ -1,0 +1,58 @@
+Conventions
+===========
+
+These shapes show up across apps. Match them when you edit a module that
+already uses them.
+
+Where a click runs
+------------------
+
+Django admin at ``/admin`` (no trailing slash) is the operational UI.
+Admin classes subclass ``django_helpers.admin.DHModelAdmin``. A button is
+a name in ``change_actions`` and a method of that name on the admin class.
+The method loads the object and calls a module-level function.
+
+List columns such as ``position_value|dollars`` are django-helpers
+formatters. They are not model fields.
+
+Background work is django-rq. Queues are ``default`` and ``low`` in
+``funance/settings.py``. Jobs use ``@job`` and ``.delay()``. Celery is
+installed and unused. ``funance/schedules.py`` is imported by
+``run_scheduler`` and is empty.
+
+Domain functions
+----------------
+
+``funds/funds.py``, ``funds/portfolio/portfolio.py``, and
+``holdings/account.py`` keep domain functions at module level. The first
+parameter is the model instance and is named ``self``, including the RQ
+jobs. ``create_new_versions`` in ``funds/portfolio/portfolio.py`` already
+uses ``portfolio``. Leave the other names as they are unless the change
+you are making already renames them.
+
+Money
+-----
+
+Money is ``Decimal``. Most money columns are ``max_digits=32``,
+``decimal_places=8``. Cash totals use 4 decimal places. Parsers quantize
+prices to 8 places.
+
+Prefetch
+--------
+
+Prefetch before walking ``position_value``, confidence, or portfolio
+totals. Models expose ``Prefetch`` classes built with
+``django_helpers.prefetch`` and combined with ``|``.
+
+``FundVersionAllocation.Prefetch`` is the class
+``FuncVersionAllocationPrefetch`` in ``funds/prefetch.py``. The name is
+misspelled. Pattern id ``misspelled-allocation-prefetch``. Leave the class
+name in place.
+
+Patterns catalog
+----------------
+
+A non-obvious pattern is a markdown file in ``docs/patterns/``, copied
+from ``docs/patterns/_template.md``. This Sphinx tree names the ids so
+they can be found. The note file is the record. Agents do not set
+``status`` to ``verified``.

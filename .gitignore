@@ -3,3 +3,4 @@ env/*
 .notes
 .env
 data/*
+docs/_build/
