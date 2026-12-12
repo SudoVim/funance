@@ -76,7 +76,7 @@ Python `>=3.14,<3.15`. Dependencies are `pyproject.toml` plus `uv.lock` (`uv syn
 - `scheduler`: `python manage.py run_scheduler`
 - `elastic`: Elasticsearch 8.13.0, single-node. Settings default to `http://elastic:9200`, user `elastic`, empty password, index prefix `funance-`.
 
-The app image is multi-stage. By default it runs `uv sync --locked --no-default-groups --group test` (runtime plus factory-boy/tblib for `make test`) and copies only `/opt/venv` into `python:3.14-slim-trixie`. Lint tools stay on the host via `make format` / `make lint`. Pass `--build-arg UV_NO_DEV=0` to install every dependency group in the image.
+The app image is multi-stage. `PYTHON_VERSION` (default `3.14`) selects both the uv builder tag and `python:${PYTHON_VERSION}-slim-trixie`. By default it runs `uv sync --locked --no-default-groups --group test` (runtime plus factory-boy/tblib for `make test`) and copies only `/opt/venv` into the runtime image. Lint tools stay on the host via `make format` / `make lint`. Pass `--build-arg UV_NO_DEV=0` to install every dependency group in the image.
 
 `uv sync` and the image do not install the submodules. CI checks them out (`submodules: recursive`) and also does not put them on `PYTHONPATH`. `funance/settings.py` imports `funance_data` at startup, so Django commands fail until both packages import. Check out the submodules first. Each package lives at the submodule root, so `PYTHONPATH` needs `subs/SudoVim/funance-data` and `subs/SudoVim/django-helpers` (or install those trees into the env) before `migrate`, tests, or `index.py`.
 
