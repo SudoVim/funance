@@ -30,7 +30,9 @@ What to open
 ------------
 
 * **Fidelity statement or activity files.** ``holdings/fidelity.py`` and
-  :doc:`holdings`.
+  :doc:`holdings`. The owner opens Fidelity, downloads the activity CSV,
+  and copies cash and pending balances from that same page. Which rows
+  the parser records is on :doc:`holdings`.
 * **Saving a parse into Postgres.** ``holdings/account.py``.
 * **In-memory buy, sale, and cashflow math.** ``holdings/positions/``.
 * **Fund versions, confidence, or share actions.** ``funds/funds.py``,
