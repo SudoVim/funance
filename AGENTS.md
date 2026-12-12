@@ -123,6 +123,8 @@ uv run sphinx-build -W -b html docs docs/_build/html
 
 `.github/workflows/django.yml` runs on every push. Ubuntu 22.04, Python 3.14, Postgres 14, `DB_HOST=127.0.0.1`, submodules checked out. No Redis or Elasticsearch services. Steps are the host-side commands above, in that order. Do not hand-edit migrations; `makemigrations --check` must pass. `make migrations` is how to generate them. Ruff excludes `migrations/`.
 
+`.github/workflows/docs.yml` publishes the Sphinx HTML to Netlify. A pull request gets a preview at `pr-<number>--<site>.netlify.app`. That address stays up. Netlify keeps the latest deploy for the preview and deletes older deploys after 30 days. A push to `master` publishes the production site. The site id and auth token are GitHub secrets `NETLIFY_SITE_ID` and `NETLIFY_AUTH_TOKEN`.
+
 Dependabot updates GitHub Actions and uv weekly.
 
 ## Conventions
