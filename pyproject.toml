@@ -31,22 +31,33 @@ dependencies = [
     ]
 
 [dependency-groups]
-dev = [
+# factory-boy / tblib are needed for `make test` inside compose.
+test = [
+    "tblib>=3.0.0,<4",
+    "factory-boy>=3.3.3,<4",
+]
+# Lint/type tools stay out of the default Docker image (basedpyright
+# pulls a Node runtime and is hundreds of megabytes).
+lint = [
     "black>=22.6.0,<27",
-    "pip-check-updates<0.24,>=0.23.0",
     "mypy<2,>=1.10.0",
     "types-pytz",
     "ruff>=0.9.10,<0.10",
     "basedpyright>=1.10.2,<2",
     "djangorestframework-types",
     "django-types",
-    "tblib>=3.0.0,<4",
-    "factory-boy>=3.3.3,<4",
-    ]
+]
+dev = [
+    { include-group = "test" },
+    { include-group = "lint" },
+    "pip-check-updates<0.24,>=0.23.0",
+]
 
 [tool.uv]
 package = false
-default-groups = "all"
+# Host/CI `uv sync --locked` installs the nested test + lint groups via
+# `dev`. Docker uses `--no-default-groups --group test` instead.
+default-groups = ["dev"]
 
 [tool.ruff]
 exclude = [".git", ".venv", "migrations", "funance_data", "subs"]
