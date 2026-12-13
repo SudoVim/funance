@@ -19,6 +19,7 @@ Funance tracks brokerage purchases over time and turns them into fund and portfo
 | `roadmap/` | Claimable work items and ongoing efforts. See Roadmap and ongoing efforts |
 | `docs/` | Sphinx reference for coding agents. Start at `docs/index.rst`. `make docs` writes HTML to `docs/_build/html` |
 | `docs/patterns/` | Non-obvious patterns. Ask a human to verify one before using it |
+| `.notes/portfolio/` | Gitignored local history of portfolio and position discussions. Read it before trade or version-action advice. The method, with no account, is `docs/sale-review.rst` |
 
 Historical prices are not in Postgres. `Ticker.daily` / `Ticker.info` read `funance_data` (`TickerDailyStore`, `TickerInfoStore`). `./index.py` creates those indices. It does not start Django. Django copies ES settings into `funance_data` config only after settings load.
 
@@ -135,6 +136,7 @@ Dependabot updates GitHub Actions and uv weekly.
 - Formatting and lint are Ruff. `make format` fixes import order (`I`) and formats. Black is installed and unused by the Makefile and CI. Ruff ignores `F401`, `F403`, and `E741` everywhere, and `F841` in `test_*.py`.
 - Typecheck with `basedpyright --warnings`. `mypy.ini` exists; CI does not run mypy. `pyrightconfig.json` excludes tests, factories, migrations, `subs/`, `funance_data`, and `django_helpers`, and turns off several reports (`Any`, unused parameters, import cycles). Use `typing_extensions.override`. `manage.py` applies `django_stubs_ext.monkeypatch()`.
 - `notes/` is scratch, not documentation. Proposed work goes in `roadmap/items/`.
+- `.notes/portfolio/` is the local history of portfolio and position discussions: what was bought, sold, or deferred, and why. `.notes` is in `.gitignore`. Read those notes before advising on trades or explaining why the active version's actions are set. The database is the current state. After a session changes that plan, add `YYYY-MM-DD-topic.md` there. Do not commit those notes or copy them into `docs/` (the docs site is published). The method for that review, with no account, is `docs/sale-review.rst`.
 - Reporting facts for an application come from the function named in `funance/reporting.py`. That function is the source of truth. Call it, or `report_for(application)`. A fact it does not return is added to that function, with a test. Do not assemble a second report. Pattern id `reporting-application`.
 - Non-obvious patterns live in `docs/patterns/`, and each note says that it is non-obvious. Coding and review agents ask a human to verify a pattern (`status: verified` on that note) before using it. Until then it stays `proposed`. Keeping those notes current is the `document-nonobvious-patterns` effort in `roadmap/efforts.md`.
 - `DEBUG` is on and `SECRET_KEY` is hardcoded. The local database password is `password`.

@@ -81,8 +81,8 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
     pattern. Do not set status to verified yourself. Use docs/patterns;
     a replacement documentation system is its own change.
   gap:
-    done: 1
-    total: 7
+    done: 2
+    total: 8
     places:
       - id: reporting-application
         paths:
@@ -147,6 +147,16 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
           reads FundVersion, not a column on Fund. The same is true of
           position_value, budget, and budget_delta. docs/patterns has
           no note.
+      - id: sell-remove-changes-portfolio-shares
+        paths:
+          - funds/version_actions.py
+          - docs/patterns/sell-remove-changes-portfolio-shares.md
+          - docs/sale-review.rst
+        done: true
+        note: >
+          apply_version_actions changes portfolio_shares for
+          SELL_REMOVE_SHARES and BUY, so a sale already expressed as
+          HOLD_AND_REMOVE is counted again. The note is proposed.
 - id: rename-module-level-self
   kind: refactor
   applies_to:
