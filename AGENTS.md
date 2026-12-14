@@ -160,6 +160,12 @@ A worker launched for the roadmap does the following, then stops. A scheduler ma
 
 Owner rules below still apply to every pull request in the stack. `done` counts only on `master`.
 
+## Open GitHub issues
+
+Open GitHub issues are a reminder for Michael. Claimable work stays in `roadmap/README.md`. This reminder does not claim an item, add one to the launch set, or create a roadmap item.
+
+At the start or the end of a session, check the open issues (for example with `gh issue list` or the GitHub API) and remind Michael of them. Briefly list each issue's number and title. Leave pull requests out of that list. Start work on an issue only when he asks.
+
 ## Owner rules
 
 - Add or update tests for behavior you change. Existing tests stay. The `write-tests` effort in `roadmap/efforts.md` is the ongoing reminder.
