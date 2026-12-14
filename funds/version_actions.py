@@ -42,20 +42,55 @@ def apply_version_actions(fund_version: FundVersion) -> None:
         _apply_version_actions(fund_version)
 
 
+def _position_aligned_budget_delta_shares(
+    allocation: FundVersionAllocation,
+    fund_budget: Decimal,
+    total_position_value: Decimal,
+) -> Decimal:
+    """
+    Brokerage-share gap between this allocation's position and the budget it
+    would have if fund shares matched position weight.
+
+    Stored ``shares`` are a previous plan. Using them here adds that plan's
+    gap on top of ``modify_shares``.
+    """
+    price = allocation.ticker.current_price
+    if price == 0 or total_position_value == 0:
+        return Decimal("0")
+    implied_budget = fund_budget * allocation.position_value / total_position_value
+    return ((implied_budget - allocation.position_value) / price).quantize(
+        Decimal("0.01")
+    )
+
+
 def _apply_version_actions(fund_version: FundVersion) -> None:
     portfolio_version = fund_version.portfolio_version
     if portfolio_version is None:
         raise AssertionError("No portfolio version for fund version")
 
-    # First, figure out the portfolio share delta for the FundVersion itself.
+    allocations = list(fund_version.allocations.select_related("ticker"))
+    fund_budget = fund_version.budget
+    total_position_value = sum(
+        (allocation.position_value for allocation in allocations),
+        Decimal("0"),
+    )
+
+    # Portfolio-share change for the explicit sale or buy. The gap is the one
+    # a fresh position allocation would have, so a stale share split does not
+    # move the fund.
     value_delta = Decimal("0")
-    for allocation in fund_version.allocations.all():
+    for allocation in allocations:
         share_delta = Decimal("0")
+        aligned_delta = _position_aligned_budget_delta_shares(
+            allocation,
+            fund_budget,
+            total_position_value,
+        )
         match allocation.version_action:
             case FundVersionAllocation.VersionAction.SELL_REMOVE_SHARES:
-                share_delta = allocation.budget_delta_shares - allocation.modify_shares
+                share_delta = aligned_delta - allocation.modify_shares
             case FundVersionAllocation.VersionAction.BUY:
-                share_delta = allocation.budget_delta_shares + allocation.modify_shares
+                share_delta = aligned_delta + allocation.modify_shares
             case _:
                 continue
 
@@ -76,7 +111,7 @@ def _apply_version_actions(fund_version: FundVersion) -> None:
 
     # Next, we can figure out which positions need their shares adjusted
     # because of an explicit hold, sell, buy operation.
-    for allocation in fund_version.allocations.all():
+    for allocation in allocations:
         share_delta = 0
         match allocation.version_action:
             case FundVersionAllocation.VersionAction.HOLD:
@@ -101,28 +136,30 @@ def _apply_version_actions(fund_version: FundVersion) -> None:
         )
         allocation.save(update_fields=["shares", "updated_at"])
 
-    allocated_shares = allocated_shares = sum(
-        a.shares for a in fund_version.allocations.all()
+    explicit_shares = sum(
+        allocation.shares
+        for allocation in allocations
+        if allocation.version_action != FundVersionAllocation.VersionAction.FLOAT
     )
-    remaining_shares = fund_version.shares - allocated_shares
-
-    float_shares = sum(
-        a.shares
-        for a in fund_version.allocations.all()
-        if a.version_action == FundVersionAllocation.VersionAction.FLOAT
+    remaining_shares = fund_version.shares - explicit_shares
+    float_allocations = [
+        allocation
+        for allocation in allocations
+        if allocation.version_action == FundVersionAllocation.VersionAction.FLOAT
+    ]
+    float_value = sum(
+        (allocation.position_value for allocation in float_allocations),
+        Decimal("0"),
     )
-    if float_shares == 0:
+    if float_value == 0:
         return
 
-    # Finally, re-allocate remaining shares to all "float" positions
-    for allocation in fund_version.allocations.all():
-        if allocation.version_action != FundVersionAllocation.VersionAction.FLOAT:
-            continue
-
-        fund_version_share_delta = (
-            Decimal(allocation.shares) / float_shares * remaining_shares
-        )
-        allocation.shares += int(
-            Decimal(fund_version_share_delta).quantize(Decimal("1"))
+    # Give the unallocated pool to FLOAT names by position value. Stored
+    # shares would otherwise keep a previous plan's weights.
+    for allocation in float_allocations:
+        allocation.shares = int(
+            Decimal(
+                allocation.position_value / float_value * remaining_shares
+            ).quantize(Decimal("1"))
         )
         allocation.save(update_fields=["shares", "updated_at"])

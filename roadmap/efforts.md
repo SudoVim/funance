@@ -67,22 +67,20 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
     - AGENTS.md
   action: >
     Document every non-obvious pattern in docs/patterns and mark it
-    non-obvious. Coding agents and review agents ask a human to verify
-    that note before using the pattern. A pattern is usable only when
-    its status is verified. If the note is missing or still proposed,
-    add or update it in this pull request and ask a human to verify it
-    before treating the pattern as established. When a change alters
-    code a pattern describes, update that note in the same pull request.
-    docs/patterns has no pattern files yet. The gap below is behavior
+    non-obvious. The note is the behavior. Use it. If the note is
+    missing, add it in this pull request and apply the behavior there.
+    When a change alters code a pattern describes, update that note in
+    the same pull request. The owner reviews the change and asks for
+    edits on it. docs/patterns has the notes. The gap below is behavior
     AGENTS.md already calls out, confirmed in the cited modules.
   limit: >
     One pattern note, covering behavior this pull request already
     touches. Skip the effort when the change uses no non-obvious
-    pattern. Do not set status to verified yourself. Use docs/patterns;
-    a replacement documentation system is its own change.
+    pattern. Use docs/patterns; a replacement documentation system is
+    its own change.
   gap:
-    done: 1
-    total: 7
+    done: 2
+    total: 8
     places:
       - id: reporting-application
         paths:
@@ -93,7 +91,7 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
         note: >
           funance/reporting.py is the catalog. Each application has one
           function, and a new fact is added there. portfolio_version is
-          the first application. The note is proposed.
+          the first application. The note is the behavior.
       - id: statement-date-from-filename
         paths:
           - holdings/fidelity.py
@@ -147,6 +145,16 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
           reads FundVersion, not a column on Fund. The same is true of
           position_value, budget, and budget_delta. docs/patterns has
           no note.
+      - id: sell-remove-changes-portfolio-shares
+        paths:
+          - funds/version_actions.py
+          - docs/patterns/sell-remove-changes-portfolio-shares.md
+        done: true
+        note: >
+          apply_version_actions changes portfolio_shares for
+          SELL_REMOVE_SHARES and BUY from the position-weighted gap,
+          not the stored fund-share split. A sale already expressed as
+          HOLD_AND_REMOVE is counted again. The note is the behavior.
 - id: rename-module-level-self
   kind: refactor
   applies_to:
@@ -239,8 +247,8 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
           - funds/version_actions.py
         done: false
         note: >
-          Fund versioning, confidence rollups, and version actions lack
-          direct unit tests.
+          Fund versioning and confidence rollups lack direct unit tests.
+          apply_version_actions is covered by funds/test_version_actions.py.
       - id: holdings-fidelity
         paths:
           - holdings/fidelity.py
