@@ -8,9 +8,8 @@ of behavior that is easy to misuse. This tree does not replace either one.
 
 Read the page for the area you are about to edit, then open the file it
 names. When a page names a pattern id, the contract for that behavior is
-``docs/patterns/<id>.md``. Use the note only when ``status`` is
-``verified``. If the file is missing, or ``status`` is ``proposed``, ask a
-human to verify it before a change depends on it.
+``docs/patterns/<id>.md``. Use that note. If the file is missing, write
+it in the change that depends on it.
 
 Build HTML with ``make docs``. Output is ``docs/_build/html`` and is
 gitignored. Agents should read the ``.rst`` sources.

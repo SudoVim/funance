@@ -80,12 +80,15 @@ Applying both
 -------------
 
 ``apply_version_actions`` also changes ``portfolio_shares``, in its
-first loop, for ``SELL_REMOVE_SHARES`` and ``BUY``. For a sell, the
-share delta is ``budget_delta_shares - modify_shares``. For a buy, it
-is ``budget_delta_shares + modify_shares``. That delta times
-``current_price``, divided by ``start_budget / current_shares``, is
-added to ``portfolio_shares`` after quantizing to a whole share
-(``Decimal`` half-even). ``SELL_REALLOCATE_SHARES`` is absent from
+first loop, for ``SELL_REMOVE_SHARES`` and ``BUY``. The brokerage-share
+gap is the one that name would have if its fund shares matched its
+position weight. Stored ``shares`` are not an input. For a sell, the
+share delta is that gap minus ``modify_shares``. For a buy, it is that
+gap plus ``modify_shares``. That delta times ``current_price``, divided
+by ``start_budget / current_shares``, is added to ``portfolio_shares``
+after quantizing to a whole share (``Decimal`` half-even). When the
+fund budget already matches the positions, the gap is zero and the
+change is the trade alone. ``SELL_REALLOCATE_SHARES`` is absent from
 this loop.
 
 The second loop then sets allocation ``shares`` from
@@ -97,12 +100,11 @@ action, and ``+modify_shares`` for ``BUY``.
 A fund-level ``HOLD_AND_REMOVE`` that already expresses the same sale
 will be counted again if this first loop still sees
 ``SELL_REMOVE_SHARES``. Pattern id
-``sell-remove-changes-portfolio-shares``. The note is ``proposed``.
-Ask a human to verify it before a change depends on it.
+``sell-remove-changes-portfolio-shares``.
 
-Any shares of the fund pool still unallocated after that loop are
-spread across ``FLOAT`` allocations in proportion to the shares they
-already hold. With no ``FLOAT`` shares, the function returns.
+Any shares of the fund pool still unallocated after that loop go to
+``FLOAT`` allocations in proportion to position value. With no
+``FLOAT`` position value, the function returns.
 
 A second apply
 --------------

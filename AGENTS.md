@@ -18,7 +18,7 @@ Funance tracks brokerage purchases over time and turns them into fund and portfo
 | `subs/SudoVim/django-helpers` | Git submodule. Package `django_helpers`: admin base classes, prefetch helper, admin links |
 | `roadmap/` | Claimable work items and ongoing efforts. See Roadmap and ongoing efforts |
 | `docs/` | Sphinx reference for coding agents. Start at `docs/index.rst`. `make docs` writes HTML to `docs/_build/html` |
-| `docs/patterns/` | Non-obvious patterns. Ask a human to verify one before using it |
+| `docs/patterns/` | Non-obvious patterns. The note is the behavior. Use it, and update it in the same change |
 | `.notes/portfolio/` | Gitignored local history of portfolio and position discussions. Read it before trade or version-action advice. The method, with no account, is `docs/sale-review.rst` |
 
 Historical prices are not in Postgres. `Ticker.daily` / `Ticker.info` read `funance_data` (`TickerDailyStore`, `TickerInfoStore`). `./index.py` creates those indices. It does not start Django. Django copies ES settings into `funance_data` config only after settings load.
@@ -138,7 +138,7 @@ Dependabot updates GitHub Actions and uv weekly.
 - `notes/` is scratch, not documentation. Proposed work goes in `roadmap/items/`.
 - `.notes/portfolio/` is the local history of portfolio and position discussions: what was bought, sold, or deferred, and why. `.notes` is in `.gitignore`. Read those notes before advising on trades or explaining why the active version's actions are set. The database is the current state. After a session changes that plan, add `YYYY-MM-DD-topic.md` there. Do not commit those notes or copy them into `docs/` (the docs site is published). The method for that review, with no account, is `docs/sale-review.rst`.
 - Reporting facts for an application come from the function named in `funance/reporting.py`. That function is the source of truth. Call it, or `report_for(application)`. A fact it does not return is added to that function, with a test. Do not assemble a second report. Pattern id `reporting-application`.
-- Non-obvious patterns live in `docs/patterns/`, and each note says that it is non-obvious. Coding and review agents ask a human to verify a pattern (`status: verified` on that note) before using it. Until then it stays `proposed`. Keeping those notes current is the `document-nonobvious-patterns` effort in `roadmap/efforts.md`.
+- Non-obvious patterns live in `docs/patterns/`, and each note says that it is non-obvious. The note is the behavior. Use it. When a change alters that behavior, update the note in the same change. The review of that change is where it gets corrected. Keeping those notes current is the `document-nonobvious-patterns` effort in `roadmap/efforts.md`.
 - `DEBUG` is on and `SECRET_KEY` is hardcoded. The local database password is `password`.
 
 ## Roadmap and ongoing efforts
