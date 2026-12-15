@@ -8,6 +8,19 @@ and the performance periods in ``funds/portfolio/models.py``.
 ``PortfolioWeek``, ``PortfolioMonth``, and ``PortfolioQuarter`` subclass
 ``PortfolioPerformancePeriod``.
 
+Local history
+-------------
+
+Discussions about positions and trading decisions are markdown files in
+``.notes/portfolio/``, named ``YYYY-MM-DD-topic.md``. ``.notes`` is in
+``.gitignore``. Read them before advising on buys, sells, or why the
+active version's actions are set. The database is the current state.
+Add a file there when a session changes the plan. Do not copy those
+notes into this tree. The HTML build is published.
+
+The method those notes rely on, with no account in it, is
+:doc:`sale-review`.
+
 New versions
 ------------
 

@@ -52,7 +52,7 @@ is ``FLOAT``, ``HOLD``, ``ADD``, ``HOLD_AND_ADD``, ``REMOVE``, or
 ``SELL_REALLOCATE_SHARES``, ``SELL_REMOVE_SHARES``, or ``BUY``.
 Its first loop also changes ``portfolio_shares`` for
 ``SELL_REMOVE_SHARES`` and ``BUY``. Pattern id
-``sell-remove-changes-portfolio-shares``.
+``sell-remove-changes-portfolio-shares``. See :doc:`sale-review`.
 
 Call sites:
 

@@ -22,6 +22,7 @@ gitignored. Agents should read the ``.rst`` sources.
    holdings
    funds
    portfolio
+   sale-review
    tickers
    api
 
@@ -50,3 +51,8 @@ What to open
 * **An admin button.** The ``change_actions`` tuple on the matching
   ``*Admin`` class. The button calls a module-level function. See
   :doc:`conventions`.
+* **How to judge a sale, a harvest, or a version-action change.**
+  :doc:`sale-review`. That page is the method. It names no account.
+* **Why a portfolio was traded, or what to buy or sell next.**
+  ``.notes/portfolio/``. That directory is gitignored. It is local
+  history, not the current positions. See :doc:`portfolio`.

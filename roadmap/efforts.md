@@ -149,6 +149,7 @@ Parse the fenced `yaml` block that follows the line whose entire text is `## Act
         paths:
           - funds/version_actions.py
           - docs/patterns/sell-remove-changes-portfolio-shares.md
+          - docs/sale-review.rst
         done: true
         note: >
           apply_version_actions changes portfolio_shares for
