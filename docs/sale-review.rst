@@ -103,8 +103,10 @@ will be counted again if this first loop still sees
 ``sell-remove-changes-portfolio-shares``.
 
 Any shares of the fund pool still unallocated after that loop go to
-``FLOAT`` allocations in proportion to position value. With no
-``FLOAT`` position value, the function returns.
+``FLOAT`` allocations in proportion to position value. Each FLOAT is
+quantized alone; the last FLOAT receives the leftover so the assigned
+shares still sum to the unallocated count. With no ``FLOAT`` position
+value, the function returns.
 
 A second apply
 --------------

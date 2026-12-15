@@ -80,16 +80,20 @@ def _apply_version_actions(fund_version: FundVersion) -> None:
     # move the fund.
     value_delta = Decimal("0")
     for allocation in allocations:
-        share_delta = Decimal("0")
-        aligned_delta = _position_aligned_budget_delta_shares(
-            allocation,
-            fund_budget,
-            total_position_value,
-        )
         match allocation.version_action:
             case FundVersionAllocation.VersionAction.SELL_REMOVE_SHARES:
+                aligned_delta = _position_aligned_budget_delta_shares(
+                    allocation,
+                    fund_budget,
+                    total_position_value,
+                )
                 share_delta = aligned_delta - allocation.modify_shares
             case FundVersionAllocation.VersionAction.BUY:
+                aligned_delta = _position_aligned_budget_delta_shares(
+                    allocation,
+                    fund_budget,
+                    total_position_value,
+                )
                 share_delta = aligned_delta + allocation.modify_shares
             case _:
                 continue
@@ -155,11 +159,19 @@ def _apply_version_actions(fund_version: FundVersion) -> None:
         return
 
     # Give the unallocated pool to FLOAT names by position value. Stored
-    # shares would otherwise keep a previous plan's weights.
-    for allocation in float_allocations:
-        allocation.shares = int(
-            Decimal(
-                allocation.position_value / float_value * remaining_shares
-            ).quantize(Decimal("1"))
-        )
+    # shares would otherwise keep a previous plan's weights. Quantize each
+    # name alone, then put the leftover shares on the last FLOAT so the pool
+    # still sums to remaining_shares.
+    assigned = 0
+    last_index = len(float_allocations) - 1
+    for index, allocation in enumerate(float_allocations):
+        if index == last_index:
+            allocation.shares = remaining_shares - assigned
+        else:
+            allocation.shares = int(
+                Decimal(
+                    allocation.position_value / float_value * remaining_shares
+                ).quantize(Decimal("1"))
+            )
+            assigned += allocation.shares
         allocation.save(update_fields=["shares", "updated_at"])
