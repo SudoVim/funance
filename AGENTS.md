@@ -16,7 +16,6 @@ Funance tracks brokerage purchases over time and turns them into fund and portfo
 | `holdings/positions/` | In-memory position math (`Position`, `PositionAction`, sales, generations). Not Django models |
 | `subs/SudoVim/funance-data` | Git submodule. Package `funance_data`: Elasticsearch stores for ticker info and daily OHLC |
 | `subs/SudoVim/django-helpers` | Git submodule. Package `django_helpers`: admin base classes, prefetch helper, admin links |
-| `roadmap/` | Claimable work items and ongoing efforts. See Roadmap and ongoing efforts |
 | `docs/` | Sphinx reference for coding agents. Start at `docs/index.rst`. `make docs` writes HTML to `docs/_build/html` |
 | `docs/patterns/` | Non-obvious patterns. The note is the behavior. Use it, and update it in the same change |
 | `.notes/portfolio/` | Gitignored local history of portfolio and position discussions. Read it before trade or version-action advice. The method, with no account, is `docs/sale-review.rst` |
@@ -67,7 +66,7 @@ The REST API is thin. Knox token auth. Settings set the authentication class and
 
 ## Dev environment
 
-Python `>=3.14,<3.15`. Dependencies are `pyproject.toml` plus `uv.lock` (`uv sync --locked`). `README.md` and `scripts/build.sh` still describe pipenv, `requirements.txt`, and Python 3.10. Follow this file for setup. Correcting those two files when you edit them is the `stale-setup-docs` effort in `roadmap/efforts.md`.
+Python `>=3.14,<3.15`. Dependencies are `pyproject.toml` plus `uv.lock` (`uv sync --locked`). `README.md` and `scripts/build.sh` still describe pipenv, `requirements.txt`, and Python 3.10. Follow this file for setup. When you edit either of those two files, update the sections you change so they match this setup.
 
 `make build` / `make run` use Docker Compose:
 
@@ -135,33 +134,22 @@ Dependabot updates GitHub Actions and uv weekly.
 - In-memory lists (`UniqueList`) drop duplicates. A `PositionAction` key is `(date, action, quantity, price)`. `ActionList.append` also rejects an action dated before the previous one. `add_buy` then returns `None`; `add_sale` returns `(None, SaleList())`.
 - Formatting and lint are Ruff. `make format` fixes import order (`I`) and formats. Black is installed and unused by the Makefile and CI. Ruff ignores `F401`, `F403`, and `E741` everywhere, and `F841` in `test_*.py`.
 - Typecheck with `basedpyright --warnings`. `mypy.ini` exists; CI does not run mypy. `pyrightconfig.json` excludes tests, factories, migrations, `subs/`, `funance_data`, and `django_helpers`, and turns off several reports (`Any`, unused parameters, import cycles). Use `typing_extensions.override`. `manage.py` applies `django_stubs_ext.monkeypatch()`.
-- `notes/` is scratch, not documentation. Proposed work goes in `roadmap/items/`.
+- `notes/` is scratch, not documentation. Proposed work is a GitHub issue.
 - `.notes/portfolio/` is the local history of portfolio and position discussions: what was bought, sold, or deferred, and why. `.notes` is in `.gitignore`. Read those notes before advising on trades or explaining why the active version's actions are set. The database is the current state. After a session changes that plan, add `YYYY-MM-DD-topic.md` there. Do not commit those notes or copy them into `docs/` (the docs site is published). The method for that review, with no account, is `docs/sale-review.rst`.
 - Reporting facts for an application come from the function named in `funance/reporting.py`. That function is the source of truth. Call it, or `report_for(application)`. A fact it does not return is added to that function, with a test. Do not assemble a second report. Pattern id `reporting-application`.
-- Non-obvious patterns live in `docs/patterns/`, and each note says that it is non-obvious. The note is the behavior. Use it. When a change alters that behavior, update the note in the same change. The review of that change is where it gets corrected. Keeping those notes current is the `document-nonobvious-patterns` effort in `roadmap/efforts.md`.
+- Non-obvious patterns live in `docs/patterns/`, and each note says that it is non-obvious. The note is the behavior. Use it. When a change alters that behavior, update the note in the same change. The review of that change is where it gets corrected.
 - `DEBUG` is on and `SECRET_KEY` is hardcoded. The local database password is `password`.
 
-## Roadmap and ongoing efforts
+## GitHub issues
 
-The owner proposes work as one file per item in `roadmap/items/`, copied from `roadmap/items/_template.md`. Status, fields, claiming, overlap, and stacked pull requests are specified in `roadmap/README.md`.
+Proposed work is tracked as GitHub issues. There is no in-repo roadmap for agents to claim or launch from.
 
-Ongoing refactor and documentation efforts are the YAML list under `## Active` in `roadmap/efforts.md`. Every implementation reads that list before editing. When an effort's `applies_to` paths match a file this change already edits, apply that effort's `action` there and honor its `limit`. Leave the effort in the list. Skip it when carrying it out would become a separate change.
+At the start or the end of a session, check the open issues (for example with `gh issue list` or the GitHub API) and remind Michael of them. Briefly list each issue's number and title. Leave pull requests out of that list.
 
-A new effort includes a `gap` in that list. `gap.places` names the concrete files or modules that still need the work, each with `done: true` or `done: false`. `gap.done` and `gap.total` count those places. Build the list by looking at the repo. It does not have to be exhaustive. When you apply the effort, mark the places you changed, append a place you newly find, and update the counts.
-
-A worker launched for the roadmap does the following, then stops. A scheduler may pass one item id; otherwise the worker selects one.
-
-1. Read `roadmap/README.md`, `roadmap/efforts.md`, and every `roadmap/items/*.md` except `_template.md`. Fetch `origin` and read open pull requests that touch `roadmap/items/`, so a claim that is not on `master` yet still counts.
-2. Take the assigned id when it is in the launch set from `roadmap/README.md`. With no assignment, take the first id in that set. If the set is empty, stop. Leave `proposed` items untouched.
-3. On a new branch from `master`, commit the claim and push it before any further commits. A new item sets `status: in_progress`, `claimed_by`, and `claimed_at`. An idle item keeps `in_progress` and the existing `stack`, and replaces `claimed_by` and `claimed_at`. Open the pull request. If another open pull request holds the same id under a different `claimed_by`, the lower pull request number keeps the claim and the other closes. Close yours as well when `master` has a non-empty `claimed_by` other than yours and, on an adoption, other than the idle claimant you replaced.
-4. Apply matching efforts from `roadmap/efforts.md` inside this item's edits. Name each effort you applied in the pull request description. Update that effort's `gap` for the places you changed.
-5. Implement the item as its own stack of small pull requests. The first pull request's base is `master`. Each later branch starts at the previous pull request's head, and that branch is its base. After each pull request is open, append `pr`, `branch`, and `base` to the item's `stack` on the tip branch. Order between items is waiting, as `roadmap/README.md` describes, so one item's branch stays independent of another item's branch.
-6. On the pull request that finishes the item, once that pull request is based on `master`, set `status: done`. If the stack merged without that edit, open a one-commit pull request that only marks the item done. Keep `claimed_by` and `stack`.
-
-Owner rules below still apply to every pull request in the stack. `done` counts only on `master`.
+Do not pick up, claim, or start work on an issue unless Michael asks. Issues are not an automatic launch set.
 
 ## Owner rules
 
-- Add or update tests for behavior you change. Existing tests stay. The `write-tests` effort in `roadmap/efforts.md` is the ongoing reminder.
+- Add or update tests for behavior you change. Existing tests stay.
 - Split work into small, individually reviewable PRs.
 - Keep PR descriptions to a few lines: what changed, and anything the reviewer needs to know.
