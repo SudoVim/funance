@@ -5,9 +5,6 @@ template: true
 id: short-slug
 title: ""
 non_obvious: true
-status: proposed
-verified_by: ""
-verified_at: ""
 areas:
   - path/to/touch
 ---

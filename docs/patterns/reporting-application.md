@@ -3,9 +3,6 @@ schema: 1
 id: reporting-application
 title: One function is the source of truth for a reporting application
 non_obvious: true
-status: proposed
-verified_by: ""
-verified_at: ""
 areas:
   - funance/reporting.py
   - funds/portfolio/version_summary.py

@@ -67,5 +67,5 @@ Patterns catalog
 
 A non-obvious pattern is a markdown file in ``docs/patterns/``, copied
 from ``docs/patterns/_template.md``. This Sphinx tree names the ids so
-they can be found. The note file is the record. Agents do not set
-``status`` to ``verified``.
+they can be found. The note file is the behavior. Use it, and update it
+in the same change. Review of that change is where it gets corrected.
