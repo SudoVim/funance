@@ -11,12 +11,21 @@ https://docs.djangoproject.com/en/4.0/ref/settings/
 """
 
 import os
-from collections.abc import Collection
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from dotenv import load_dotenv
 
+from funance.deploy_env import (
+    allowed_hosts,
+    cors_allowed_origins,
+    csrf_trusted_origins,
+    db_password,
+    debug_enabled,
+    redis_url,
+    secret_key,
+    trust_x_forwarded_proto,
+)
 from funance_data.config import CONFIG_VALUES as FUNANCE_DATA_CONFIG_VALUES
 
 _ = load_dotenv()
@@ -29,15 +38,13 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/4.0/howto/deployment/checklist/
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = "django-insecure-(8#1x7ozls)paa!t25te_pq^6uf1t#d$(w7$vl1b*b1aad$$p_"
+# Pattern deploy-env. Blank environment values fall back to local defaults.
+SECRET_KEY = secret_key()
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+# Unset DEBUG stays on for host and CI. The image sets DEBUG=False.
+DEBUG = debug_enabled()
 
-ALLOWED_HOSTS = [
-    "localhost",
-]
+ALLOWED_HOSTS = allowed_hosts()
 
 
 # Application definition
@@ -66,6 +73,7 @@ AUTH_USER_MODEL = "accounts.Account"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -83,16 +91,27 @@ REST_FRAMEWORK = {
 
 SECURE_REFERRER_POLICY = "no-referrer-when-downgrade"
 
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:3000",
-    "http://localhost:3001",
-    "http://localhost:5173",
-]
+# Localhost regexes stay. An empty CORS_ALLOWED_ORIGINS adds no origin.
+# Credentialed CORS stays off.
+CORS_ALLOWED_ORIGINS = cors_allowed_origins()
 # Vite uses the next free port, and it is opened as localhost or 127.0.0.1.
 CORS_ALLOWED_ORIGIN_REGEXES = [
     r"^http://localhost:\d+$",
     r"^http://127\.0\.0\.1:\d+$",
 ]
+
+# Empty CSRF_TRUSTED_ORIGINS stays unset. Admin behind TLS sets the https
+# origin. The React client does not. Login stays Knox token auth.
+_csrf_trusted_origins = csrf_trusted_origins()
+if _csrf_trusted_origins is not None:
+    CSRF_TRUSTED_ORIGINS = _csrf_trusted_origins
+
+# Trust X-Forwarded-Proto only when TRUST_X_FORWARDED_PROTO is set.
+# The header value that means HTTPS is "https". Do not redirect to HTTPS.
+if trust_x_forwarded_proto():
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 
 ROOT_URLCONF = "funance.urls"
 
@@ -123,7 +142,7 @@ DATABASES = {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": "postgres",
         "USER": "postgres",
-        "PASSWORD": "password",
+        "PASSWORD": db_password(),
         "HOST": os.environ.get("DB_HOST", "db"),
     }
 }
@@ -164,6 +183,16 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/4.0/howto/static-files/
 
 STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
+
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedStaticFilesStorage",
+    },
+}
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/4.0/ref/settings/#default-auto-field
@@ -191,7 +220,7 @@ FUNANCE_DATA_CONFIG_VALUES["elasticsearch.index_prefix"] = ELASTICSEARCH_INDEX_P
 CACHES = {
     "default": {
         "BACKEND": "django_redis.cache.RedisCache",
-        "LOCATION": cast(Collection[str], ("redis://redis:6379",)),
+        "LOCATION": redis_url(),
         # don't expire cache keys by default
         "TIMEOUT": None,
     }

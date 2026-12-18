@@ -4,3 +4,4 @@ env/*
 .env
 data/*
 docs/_build/
+staticfiles/

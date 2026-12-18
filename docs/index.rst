@@ -46,6 +46,9 @@ What to open
   :doc:`conventions`.
 * **Ticker prices.** ``tickers/tickers.py`` and :doc:`tickers`. Historical
   bars live in Elasticsearch through ``funance_data``, not in Postgres.
+* **The deployable image or its environment settings.** ``Dockerfile``,
+  ``funance/settings.py``, and ``funance/deploy_env.py``. Pattern id
+  ``deploy-env``.
 * **An HTTP route.** ``funds/api.py`` and ``holdings/api.py``
   ``register_routes``, or ``accounts/api.py``. See :doc:`api`.
 * **An admin button.** The ``change_actions`` tuple on the matching

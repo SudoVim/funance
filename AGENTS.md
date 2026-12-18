@@ -70,16 +70,16 @@ Python `>=3.14,<3.15`. Dependencies are `pyproject.toml` plus `uv.lock` (`uv syn
 
 `make build` / `make run` use Docker Compose:
 
-- `web`: Django `runserver` on port **8005**. Source is bind-mounted at `/code`.
+- `web`: compose runs Django `runserver` on port **8005**. The image command is gunicorn on that port. Source is bind-mounted at `/code`.
 - `db`: Postgres 14. Database `postgres`, user `postgres`, password `password`. Host is `db` unless `DB_HOST` is set.
-- `redis`: Redis 6. Cache and both RQ queues. Cache timeout is `None`.
+- `redis`: Redis 6. Cache and both RQ queues use `REDIS_URL` (default `redis://redis:6379`). Cache timeout is `None`.
 - `worker`: `python manage.py rqworker-pool default low --num-workers 2`
 - `scheduler`: `python manage.py run_scheduler`
 - `elastic`: Elasticsearch 8.13.0, single-node. Settings default to `http://elastic:9200`, user `elastic`, empty password, index prefix `funance-`.
 
-The app image is multi-stage. `PYTHON_VERSION` (default `3.14`) selects both the uv builder tag and `python:${PYTHON_VERSION}-slim-trixie`. By default it runs `uv sync --locked --no-default-groups --group test` (runtime plus factory-boy/tblib for `make test`) and copies only `/opt/venv` into the runtime image. Lint tools stay on the host via `make format` / `make lint`. Pass `--build-arg UV_NO_DEV=0` to install every dependency group in the image.
+The app image is multi-stage. `PYTHON_VERSION` (default `3.14`) selects both the uv builder tag and `python:${PYTHON_VERSION}-slim-trixie`. By default it runs `uv sync --locked --no-default-groups --group test` (runtime plus factory-boy/tblib for `make test`) and copies only `/opt/venv` into the runtime image. Lint tools stay on the host via `make format` / `make lint`. Pass `--build-arg UV_NO_DEV=0` to install every dependency group in the image. The runtime command is gunicorn on port 8005 with `DEBUG` off. `collectstatic` runs at build time so WhiteNoise can serve admin static. Compose overrides `web` to `runserver` and sets `DEBUG` on.
 
-`uv sync` and the image do not install the submodules. CI checks them out (`submodules: recursive`) and also does not put them on `PYTHONPATH`. `funance/settings.py` imports `funance_data` at startup, so Django commands fail until both packages import. Check out the submodules first. Each package lives at the submodule root, so `PYTHONPATH` needs `subs/SudoVim/funance-data` and `subs/SudoVim/django-helpers` (or install those trees into the env) before `migrate`, tests, or `index.py`.
+`uv sync` does not install the submodules. The image copies `funance_data` and `django_helpers` out of those checkouts, so a container started without a bind mount can import them. CI checks the submodules out (`submodules: recursive`) and does not put them on `PYTHONPATH`. `funance/settings.py` imports `funance_data` at startup, so Django commands fail until both packages import. Check out the submodules first. Each package lives at the submodule root. The repo-root symlinks `funance_data` and `django_helpers` point at those trees, which is how host and CI imports resolve. `PYTHONPATH` can also list `subs/SudoVim/funance-data` and `subs/SudoVim/django-helpers`.
 
 Money is `Decimal`. Most money columns are `max_digits=32`, `decimal_places=8`. Cash totals use 4 decimal places. Parsers quantize prices to 8 places. Do not use `float`.
 
@@ -133,12 +133,12 @@ Dependabot updates GitHub Actions and uv weekly.
 - Prefetch before walking `position_value`, confidence, or portfolio totals. Models expose `Prefetch` classes built with `django_helpers.prefetch` and combined with `|`. `FundVersionAllocation.Prefetch` is the class `FuncVersionAllocationPrefetch` (the name is misspelled). Do not rename it in passing.
 - In-memory lists (`UniqueList`) drop duplicates. A `PositionAction` key is `(date, action, quantity, price)`. `ActionList.append` also rejects an action dated before the previous one. `add_buy` then returns `None`; `add_sale` returns `(None, SaleList())`.
 - Formatting and lint are Ruff. `make format` fixes import order (`I`) and formats. Black is installed and unused by the Makefile and CI. Ruff ignores `F401`, `F403`, and `E741` everywhere, and `F841` in `test_*.py`.
-- Typecheck with `basedpyright --warnings`. `mypy.ini` exists; CI does not run mypy. `pyrightconfig.json` excludes tests, factories, migrations, `subs/`, `funance_data`, and `django_helpers`, and turns off several reports (`Any`, unused parameters, import cycles). Use `typing_extensions.override`. `manage.py` applies `django_stubs_ext.monkeypatch()`.
+- Typecheck with `basedpyright --warnings`. `mypy.ini` exists; CI does not run mypy. `pyrightconfig.json` excludes tests, factories, migrations, `subs/`, `funance_data`, and `django_helpers`, and turns off several reports (`Any`, unused parameters, import cycles). Use `typing_extensions.override`. `manage.py` and `funance/wsgi.py` apply `django_stubs_ext.monkeypatch()` so gunicorn can import the django-helpers admin types.
 - `notes/` is scratch, not documentation. Proposed work is a GitHub issue.
 - `.notes/portfolio/` is the local history of portfolio and position discussions: what was bought, sold, or deferred, and why. `.notes` is in `.gitignore`. Read those notes before advising on trades or explaining why the active version's actions are set. The database is the current state. After a session changes that plan, add `YYYY-MM-DD-topic.md` there. Do not commit those notes or copy them into `docs/` (the docs site is published). The method for that review, with no account, is `docs/sale-review.rst`.
 - Reporting facts for an application come from the function named in `funance/reporting.py`. That function is the source of truth. Call it, or `report_for(application)`. A fact it does not return is added to that function, with a test. Do not assemble a second report. Pattern id `reporting-application`.
 - Non-obvious patterns live in `docs/patterns/`, and each note says that it is non-obvious. The note is the behavior. Use it. When a change alters that behavior, update the note in the same change. The review of that change is where it gets corrected.
-- `DEBUG` is on and `SECRET_KEY` is hardcoded. The local database password is `password`.
+- `SECRET_KEY`, `DEBUG`, `ALLOWED_HOSTS`, `DB_PASSWORD`, and `REDIS_URL` come from the environment. Unset `DEBUG` stays on for host and CI. The image sets `DEBUG` off, and compose turns it back on for local `runserver`. Unset `SECRET_KEY` and `DB_PASSWORD` use the local insecure key and `password`. Do not commit real secrets. `.env` stays untracked. Pattern id `deploy-env`.
 
 ## GitHub issues
 

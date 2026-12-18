@@ -28,7 +28,9 @@ dependencies = [
     "django-rq>=3.0.0,<4",
     "rq-scheduler>=0.14.0,<0.15",
     "django-redis>=5.4.0,<6",
-    ]
+    "gunicorn>=23,<24",
+    "whitenoise>=6.8,<7",
+]
 
 [dependency-groups]
 # factory-boy / tblib are needed for `make test` inside compose.

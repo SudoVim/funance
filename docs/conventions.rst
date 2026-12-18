@@ -62,6 +62,15 @@ report. Pattern id ``reporting-application``.
 ``funds.portfolio.version_summary.portfolio_version_report``. See
 :doc:`portfolio`.
 
+Deploy image
+------------
+
+The image runs gunicorn on port 8005 and serves admin static with
+WhiteNoise when ``DEBUG`` is off. Compose overrides ``web`` back to
+``runserver``. ``SECRET_KEY``, ``DEBUG``, ``ALLOWED_HOSTS``, the database
+password, and the Redis URL come from the environment. Pattern id
+``deploy-env``.
+
 Patterns catalog
 ----------------
 
