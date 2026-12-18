@@ -31,6 +31,40 @@ from funance_data.config import CONFIG_VALUES as FUNANCE_DATA_CONFIG_VALUES
 _ = load_dotenv()
 
 
+def request_error_logging(*, debug: bool) -> dict[str, Any] | None:
+    """
+    Stderr tracebacks for unhandled requests when debug is off.
+
+    Debug on returns None so Django keeps its console logging. Debug off
+    does not mail admins. The image command writes the access line.
+    """
+    if debug:
+        return None
+    return {
+        "version": 1,
+        "disable_existing_loggers": False,
+        "formatters": {
+            "plain": {
+                "format": "%(levelname)s %(name)s %(message)s",
+            },
+        },
+        "handlers": {
+            "stderr": {
+                "class": "logging.StreamHandler",
+                "formatter": "plain",
+                "stream": "ext://sys.stderr",
+            },
+        },
+        "loggers": {
+            "django.request": {
+                "handlers": ["stderr"],
+                "level": "ERROR",
+                "propagate": False,
+            },
+        },
+    }
+
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -43,6 +77,12 @@ SECRET_KEY = secret_key()
 
 # Unset DEBUG stays on for host and CI. The image sets DEBUG=False.
 DEBUG = debug_enabled()
+
+# Pattern deploy-env. Debug on keeps Django's console logging. Debug off
+# writes unhandled request tracebacks to stderr and does not mail admins.
+_request_logging = request_error_logging(debug=DEBUG)
+if _request_logging is not None:
+    LOGGING = _request_logging
 
 ALLOWED_HOSTS = allowed_hosts()
 

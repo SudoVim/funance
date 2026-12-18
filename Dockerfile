@@ -48,4 +48,4 @@ RUN rm -rf funance_data django_helpers \
     && python manage.py collectstatic --noinput
 
 EXPOSE 8005
-CMD ["gunicorn", "funance.wsgi:application", "--bind", "0.0.0.0:8005", "--workers", "2"]
+CMD ["gunicorn", "funance.wsgi:application", "--bind", "0.0.0.0:8005", "--workers", "2", "--access-logfile", "-"]
