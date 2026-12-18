@@ -6,11 +6,13 @@
 # Caches and bytecode
 **/__pycache__/
 **/*.py[cod]
-.mypy_cache/
-.ruff_cache/
-.pytest_cache/
+**/.venv/
+**/.mypy_cache/
+**/.ruff_cache/
+**/.pytest_cache/
 .coverage
 htmlcov/
+staticfiles/
 
 # Local / runtime data
 .env
