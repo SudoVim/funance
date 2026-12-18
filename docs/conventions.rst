@@ -66,8 +66,11 @@ Deploy image
 ------------
 
 The image runs gunicorn on port 8005 and serves admin static with
-WhiteNoise when ``DEBUG`` is off. Compose overrides ``web`` back to
-``runserver``. ``SECRET_KEY``, ``DEBUG``, ``ALLOWED_HOSTS``, the database
+WhiteNoise when ``DEBUG`` is off. That command writes an access line per
+request. An unhandled exception is written to stderr with its traceback,
+and admins are not mailed. Compose overrides ``web`` back to
+``runserver``, and ``DEBUG`` on keeps Django's console logging.
+``SECRET_KEY``, ``DEBUG``, ``ALLOWED_HOSTS``, the database
 password, and the Redis URL come from the environment. Pattern id
 ``deploy-env``.
 
