@@ -79,6 +79,9 @@ password, and the Redis URL come from the environment. With ``DEBUG``
 off, a blank ``SECRET_KEY`` or database password refuses to start.
 Pattern id ``deploy-env``.
 
+Compose starts Elasticsearch 8.13.0 with security off so a fresh pull
+answers ``http://elastic:9200``. Pattern id ``elasticsearch-http``.
+
 Patterns catalog
 ----------------
 

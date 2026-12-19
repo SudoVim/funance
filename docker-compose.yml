@@ -71,5 +71,8 @@ services:
     environment:
       - discovery.type=single-node
       - "ES_JAVA_OPTS=-Xms1024m -Xmx1024m"
+      # A fresh 8.13.0 image auto-configures HTTPS and a generated elastic
+      # password. Keep HTTP on 9200 and the empty password the app defaults to.
+      - xpack.security.enabled=false
     volumes:
       - elastic-data:/usr/share/elasticsearch/data

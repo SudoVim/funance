@@ -77,7 +77,7 @@ Python `>=3.14,<3.15`. Dependencies are `pyproject.toml` plus `uv.lock` (`uv syn
 - `redis`: Redis 6. Cache and both RQ queues use `REDIS_URL` (default `redis://redis:6379`). Cache timeout is `None`.
 - `worker`: `python manage.py rqworker-pool default low --num-workers 2`
 - `scheduler`: `python manage.py run_scheduler`
-- `elastic`: Elasticsearch 8.13.0, single-node. Settings default to `http://elastic:9200`, user `elastic`, empty password, index prefix `funance-`.
+- `elastic`: Elasticsearch 8.13.0, single-node. Compose sets `xpack.security.enabled=false` so a fresh pull of that image answers HTTP on 9200 and accepts the empty password. Settings default to `http://elastic:9200`, user `elastic`, empty password, index prefix `funance-`. Pattern id `elasticsearch-http`.
 
 The app image is multi-stage. `PYTHON_VERSION` (default `3.14`) selects both the uv builder tag and `python:${PYTHON_VERSION}-slim-trixie`. By default it runs `uv sync --locked --no-default-groups --group test` (runtime plus factory-boy/tblib for `make test`) and copies only `/opt/venv` into the runtime image. Lint tools stay on the host via `make format` / `make lint`. Pass `--build-arg UV_NO_DEV=0` to install every dependency group in the image. The runtime command is gunicorn on port 8005 with `DEBUG` off. It writes an access line per request. An unhandled exception, including the traceback, goes to stderr and is not mailed. `collectstatic` runs at build time so WhiteNoise can serve admin static. Compose overrides `web` to `runserver` and sets `DEBUG` on, which keeps Django's console logging.
 

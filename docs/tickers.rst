@@ -10,7 +10,10 @@ close.
 (``TickerDailyStore``, ``TickerInfoStore``). Those indices are created by
 ``./index.py``, which does not start Django. Django copies Elasticsearch
 settings into ``funance_data`` only after settings load. The package
-lives in the ``subs/SudoVim/funance-data`` submodule.
+lives in the ``subs/SudoVim/funance-data`` submodule. Compose starts
+Elasticsearch 8.13.0 with ``xpack.security.enabled=false`` so
+``http://elastic:9200`` answers after a fresh pull. Pattern id
+``elasticsearch-http``.
 
 Jobs in ``tickers/tickers.py``:
 
