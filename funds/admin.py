@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, cast
 
 from django.contrib import admin
 from django.db.models import QuerySet
@@ -26,7 +26,24 @@ from holdings.models import (
     HoldingAccountGeneration,
     HoldingAccountSale,
 )
-from tickers.admin_break_note import monday_break_note_html, monday_break_notes_html
+from tickers.admin_break_note import confidence_break_html
+from tickers.luongo import Period
+
+
+def _allocation_break(admin: Any, obj: FundVersionAllocation, period: Period) -> str:
+    if not getattr(obj, "ticker_id", None):
+        return "—"
+    cache = getattr(admin, "_break_cache", None)
+    if not isinstance(cache, dict):
+        cache = {}
+        admin._break_cache = cache
+    return str(
+        confidence_break_html(
+            obj.ticker,
+            period,
+            cache=cast(dict[str, Any], cache),
+        )
+    )
 
 
 @admin.register(Fund)
@@ -83,8 +100,11 @@ class FundVersionAllocationInline(DHModelTabularInline[FundVersionAllocation]):
     fields = (
         "ticker",
         "weekly_confidence",
+        "weekly_break",
         "monthly_confidence",
+        "monthly_break",
         "quarterly_confidence",
+        "quarterly_break",
         "position_confidence_percentage|percent",
         "position_value|dollars",
         "position_percentage|percent",
@@ -102,11 +122,28 @@ class FundVersionAllocationInline(DHModelTabularInline[FundVersionAllocation]):
         "budget|dollars",
         "budget_delta|dollars",
         "budget_delta_shares",
+        "weekly_break",
+        "monthly_break",
+        "quarterly_break",
     )
     show_change_link = True
+    _break_cache: dict[str, Any] | None = None
+
+    @admin.display(description="Week range")
+    def weekly_break(self, obj: FundVersionAllocation) -> str:
+        return _allocation_break(self, obj, "weekly")
+
+    @admin.display(description="Month range")
+    def monthly_break(self, obj: FundVersionAllocation) -> str:
+        return _allocation_break(self, obj, "monthly")
+
+    @admin.display(description="Quarter range")
+    def quarterly_break(self, obj: FundVersionAllocation) -> str:
+        return _allocation_break(self, obj, "quarterly")
 
     @override
     def get_queryset(self, request: HttpRequest) -> QuerySet[FundVersionAllocation]:
+        self._break_cache = {}
         return (
             super()
             .get_queryset(request)
@@ -116,6 +153,7 @@ class FundVersionAllocationInline(DHModelTabularInline[FundVersionAllocation]):
                     | FundVersionAllocation.Prefetch.PositionValue
                 )
             )
+            .select_related("ticker")
             .order_by("-shares")
         )
 
@@ -151,7 +189,6 @@ class FundVersionAdmin(DHModelAdmin[FundVersion]):
         "suggested_portfolio_change_value|dollars",
         "shares",
         "confidence_shift_percentage",
-        "monday_break_notes",
         "action_buttons",
     )
     change_actions = (
@@ -175,18 +212,8 @@ class FundVersionAdmin(DHModelAdmin[FundVersion]):
         "suggested_portfolio_change|number",
         "suggested_portfolio_change_percent|percent",
         "suggested_portfolio_change_value|dollars",
-        "monday_break_notes",
         "action_buttons",
     )
-
-    def monday_break_notes(self, obj: FundVersion) -> str:
-        tickers = [
-            allocation.ticker
-            for allocation in obj.allocations.select_related("ticker").order_by(
-                "-shares"
-            )
-        ]
-        return monday_break_notes_html(tickers)
 
     list_display = (
         "created_at",
@@ -315,9 +342,20 @@ class FundVersionAdmin(DHModelAdmin[FundVersion]):
 
 @admin.register(FundVersionAllocation)
 class FundVersionAllocationAdmin(DHModelAdmin[FundVersionAllocation]):
-    readonly_fields = (
+    fields = (
         "version",
         "ticker",
+        "weekly_confidence",
+        "weekly_break",
+        "monthly_confidence",
+        "monthly_break",
+        "quarterly_confidence",
+        "quarterly_break",
+        "shares",
+        "start_value",
+        "end_value",
+        "version_action",
+        "modify_shares",
         "position_value|dollars",
         "position_percentage|percent",
         "position_confidence_percentage|percent",
@@ -327,12 +365,43 @@ class FundVersionAllocationAdmin(DHModelAdmin[FundVersionAllocation]):
         "start_value|dollars",
         "end_value|dollars",
         "latest_sale_date",
-        "monday_break_note",
         "links",
     )
+    readonly_fields = (
+        "version",
+        "ticker",
+        "weekly_break",
+        "monthly_break",
+        "quarterly_break",
+        "position_value|dollars",
+        "position_percentage|percent",
+        "position_confidence_percentage|percent",
+        "budget|dollars",
+        "budget_delta|dollars",
+        "budget_delta_shares",
+        "start_value|dollars",
+        "end_value|dollars",
+        "latest_sale_date",
+        "links",
+    )
+    _break_cache: dict[str, Any] | None = None
 
-    def monday_break_note(self, obj: FundVersionAllocation) -> str:
-        return monday_break_note_html(obj.ticker)
+    @admin.display(description="Week range")
+    def weekly_break(self, obj: FundVersionAllocation) -> str:
+        return _allocation_break(self, obj, "weekly")
+
+    @admin.display(description="Month range")
+    def monthly_break(self, obj: FundVersionAllocation) -> str:
+        return _allocation_break(self, obj, "monthly")
+
+    @admin.display(description="Quarter range")
+    def quarterly_break(self, obj: FundVersionAllocation) -> str:
+        return _allocation_break(self, obj, "quarterly")
+
+    @override
+    def get_queryset(self, request: HttpRequest) -> QuerySet[FundVersionAllocation]:
+        self._break_cache = {}
+        return super().get_queryset(request).select_related("ticker")
 
     def links(self, obj: FundVersionAllocation) -> str:
         return format_html_join(

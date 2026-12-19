@@ -14,7 +14,6 @@ from holdings.models import (
     HoldingAccountPosition,
     HoldingAccountSale,
 )
-from tickers.admin_break_note import monday_break_note_html
 from tickers.models import Ticker
 from tickers.tickers import query_daily, query_info
 
@@ -27,13 +26,9 @@ class TickerAdmin(DHModelAdmin[Ticker]):
         "price|dollars",
         "links",
         "action_buttons",
-        "monday_break_note",
         "latest_daily",
         "latest_info",
     )
-
-    def monday_break_note(self, obj: Ticker) -> str:
-        return monday_break_note_html(obj)
 
     def links(self, obj: Ticker) -> str:
         return format_html_join(
