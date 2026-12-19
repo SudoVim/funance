@@ -238,6 +238,125 @@ def _rate_summary(
     )
 
 
+@dataclass(frozen=True)
+class RangeReading:
+    """
+    The finished range for one horizon, and how often the next bar left it.
+
+    `high` and `low` are the last finished bar. Deltas are that level
+    minus the current price. `upside`, `downside`, and `inside` are the
+    shares of following bars that closed above the high, below the low,
+    or inside the range after the same setup. They are omitted when that
+    setup has not been seen.
+    """
+
+    period: Period
+    high: Decimal | None
+    low: Decimal | None
+    price: Decimal | None
+    high_delta: Decimal | None
+    high_delta_percent: Decimal | None
+    low_delta: Decimal | None
+    low_delta_percent: Decimal | None
+    upside: Decimal | None
+    downside: Decimal | None
+    inside: Decimal | None
+    count: int
+
+
+def range_readings(
+    bars: Sequence[Mapping[str, Any]],
+    as_of: datetime.date,
+    price: Decimal | None,
+) -> list[RangeReading]:
+    """
+    Weekly, monthly, and quarterly range readings for the last finished bar.
+    """
+    periods: tuple[Period, ...] = ("weekly", "monthly", "quarterly")
+    return [range_reading(bars, period, as_of, price) for period in periods]
+
+
+def range_reading(
+    bars: Sequence[Mapping[str, Any]],
+    period: Period,
+    as_of: datetime.date,
+    price: Decimal | None,
+) -> RangeReading:
+    """
+    The range reading for one finished horizon.
+
+    The period that contains `as_of` is still open, so its high and low
+    are not the range.
+    """
+    finished = completed_bars(bars, period, as_of)
+    if not finished:
+        return _empty_range(period, price)
+    last = finished[-1]
+    high = last["high"]
+    low = last["low"]
+    upside, downside, inside, count = _setup_breaks(finished, period)
+    high_delta, high_delta_percent = _distance(high, price)
+    low_delta, low_delta_percent = _distance(low, price)
+    return RangeReading(
+        period=period,
+        high=high,
+        low=low,
+        price=price,
+        high_delta=high_delta,
+        high_delta_percent=high_delta_percent,
+        low_delta=low_delta,
+        low_delta_percent=low_delta_percent,
+        upside=upside,
+        downside=downside,
+        inside=inside,
+        count=count,
+    )
+
+
+def _setup_breaks(
+    finished: Sequence[Mapping[str, Any]], period: Period
+) -> tuple[Decimal | None, Decimal | None, Decimal | None, int]:
+    if len(finished) < 3:
+        return None, None, None, 0
+    annotated = annotate_ohlc(finished)
+    setup = annotated[-1]
+    if "type" not in setup:
+        return None, None, None, 0
+    model = Probabilities(annotated, use_prev_break=period == "weekly")
+    probabilities = model.get_probabilities(setup)
+    count = int(probabilities.get("count", 0))
+    if count == 0:
+        return None, None, None, 0
+    breaks = probabilities["break"]
+    return breaks["upside"], breaks["downside"], breaks["none"], count
+
+
+def _distance(
+    level: Decimal, price: Decimal | None
+) -> tuple[Decimal | None, Decimal | None]:
+    if price is None or price == 0:
+        return None, None
+    delta = level - price
+    return delta, delta / price
+
+
+def _empty_range(period: Period, price: Decimal | None) -> RangeReading:
+    return RangeReading(
+        period=period,
+        high=None,
+        low=None,
+        price=price,
+        high_delta=None,
+        high_delta_percent=None,
+        low_delta=None,
+        low_delta_percent=None,
+        upside=None,
+        downside=None,
+        inside=None,
+        count=0,
+    )
+
+
 def _count_summary(period: Period, count: int) -> str:
     if count == 0:
         return f"This {period} setup has not been seen before."

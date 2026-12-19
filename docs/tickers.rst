@@ -26,11 +26,12 @@ Jobs in ``tickers/tickers.py``:
 ``update_tickers`` enqueue the same pair. See :doc:`holdings` and
 :doc:`portfolio`.
 
-The ticker change page shows the Monday break note for the last finished
-week, month, and quarter. ``tickers/break_note.py`` builds that note from
-the stored daily bars. Weekly and monthly rows show the setup beside the
-ticker's own base rate. A look is suggested only for a weekly setup seen
-at least 30 times whose upside or downside differs from the base rate by
-at least 10 percentage points. A quarterly row shows the count. The note
-does not change confidence. The same note is on the fund version and
-allocation change pages. See :doc:`funds`.
+``tickers/break_note.py`` reads the last finished week, month, and
+quarter from the stored daily bars. The range is that finished bar's
+high and low. Beside each confidence field the admin shows the share of
+following bars that closed above the range, the top of the range and
+its distance from the current price, the share that closed below the
+range, the bottom of the range and its distance from the current price,
+and the share that closed inside the range. Those shares are the setup
+counts in ``tickers/luongo.py``. They do not change confidence. See
+:doc:`funds`.

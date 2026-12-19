@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django.test import SimpleTestCase
 
-from tickers.break_note import break_note, break_notes, note_from_rates
+from tickers.break_note import break_note, break_notes, note_from_rates, range_reading
 from tickers.luongo import Period
 
 
@@ -129,3 +129,42 @@ class BreakNoteTests(SimpleTestCase):
         after = break_note("GGN", bars, "weekly", datetime.date(2024, 2, 12))
         self.assertEqual(2, during.count)
         self.assertEqual(0, after.count)
+
+    def test_the_range_is_the_last_finished_bar(self):
+        bars = [
+            _day(datetime.date(2024, 1, 2), "11"),
+            _day(datetime.date(2024, 1, 8), "11"),
+            _day(datetime.date(2024, 1, 15), "11"),
+            _day(datetime.date(2024, 1, 22), "11"),
+            _day(datetime.date(2024, 1, 29), "11", low="9.5", high="12.5"),
+            _day(datetime.date(2024, 2, 5), "8", low="8", high="8.5"),
+        ]
+        reading = range_reading(
+            bars, "weekly", datetime.date(2024, 2, 6), Decimal("10")
+        )
+        self.assertEqual(Decimal("12.5"), reading.high)
+        self.assertEqual(Decimal("9.5"), reading.low)
+        self.assertEqual(Decimal("2.5"), reading.high_delta)
+        self.assertEqual(Decimal("0.25"), reading.high_delta_percent)
+        self.assertEqual(Decimal("-0.5"), reading.low_delta)
+        self.assertEqual(Decimal("-0.05"), reading.low_delta_percent)
+
+    def test_a_seen_setup_splits_the_next_bar_three_ways(self):
+        bars = [
+            _day(datetime.date(2024, 1, 2), "11"),
+            _day(datetime.date(2024, 1, 8), "11.5"),
+            _day(datetime.date(2024, 1, 15), "12"),
+            _day(datetime.date(2024, 1, 22), "9"),
+            _day(datetime.date(2024, 6, 3), "13"),
+        ]
+        reading = range_reading(
+            bars, "weekly", datetime.date(2024, 6, 4), Decimal("10")
+        )
+        self.assertGreater(reading.count, 0)
+        assert reading.upside is not None
+        assert reading.downside is not None
+        assert reading.inside is not None
+        self.assertEqual(
+            Decimal("1"),
+            reading.upside + reading.downside + reading.inside,
+        )

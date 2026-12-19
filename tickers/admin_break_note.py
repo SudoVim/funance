@@ -1,31 +1,33 @@
 """
-Admin HTML for the Monday break note.
+Compact admin readings of the finished range beside confidence.
 
-The note itself is computed in `tickers/break_note.py`. This module loads
-a ticker's stored daily bars and renders the three horizons for a change
-page. It does not write confidence.
+`tickers/break_note.py` computes the range, the distance from the current
+price, and how often the next bar closed above, below, or inside it. This
+module loads a ticker's stored daily bars and renders one cell. It does
+not write confidence.
 """
 
 import datetime
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from django.utils.html import format_html, format_html_join
-from django.utils.safestring import SafeString, mark_safe
+from django.utils.html import format_html
+from django.utils.safestring import SafeString
 
-from tickers.break_note import BreakNote, break_notes
+from tickers.break_note import RangeReading, range_readings
+from tickers.luongo import Period
 from tickers.models import Ticker
 
-_UNAVAILABLE = "Daily bars are unavailable."
-_NO_BARS = "No daily bars are stored for this ticker."
+_UNAVAILABLE = "—"
 
 
 def bars_from_sources(sources: Iterable[Any]) -> list[dict[str, Any]]:
     """
-    Turn stored daily sources into the OHLC bars `break_notes` reads.
+    Turn stored daily sources into the OHLC bars `range_readings` reads.
 
     `TickerDailyStore.search` parses every date with dateparser, which is
-    slow across a full history. The admin note reads the stored source.
+    slow across a full history. The admin reading uses the stored source.
     """
     bars: list[dict[str, Any]] = []
     for source in sources:
@@ -73,67 +75,81 @@ def load_daily_bars(ticker: Ticker) -> list[dict[str, Any]]:
     return bars_from_sources(sources)
 
 
-def monday_break_note_html(
-    ticker: Ticker, *, as_of: datetime.date | None = None
+def confidence_break_html(
+    ticker: Ticker,
+    period: Period,
+    *,
+    as_of: datetime.date | None = None,
+    cache: dict[str, Any] | None = None,
 ) -> SafeString | str:
     """
-    The Monday note for one ticker, or a short message when bars cannot
-    be read.
+    One confidence-side cell for a horizon.
+
+    The cell shows the chance of closing above the finished range, the
+    top of that range and its distance from the current price, the same
+    pair for the bottom, and the chance of closing inside the range.
     """
+    readings = _readings_for(ticker, as_of=as_of, cache=cache)
+    if isinstance(readings, str):
+        return readings
+    for reading in readings:
+        if reading.period == period:
+            return render_range_reading(reading)
+    return _UNAVAILABLE
+
+
+def render_range_reading(reading: RangeReading) -> SafeString | str:
+    """
+    The compact reading of one horizon.
+    """
+    if reading.high is None or reading.low is None:
+        return _UNAVAILABLE
+    return format_html(
+        '<span style="white-space:nowrap">↑ {} · {} {}<br>↓ {} · {} {}<br>{} inside</span>',
+        _odds(reading.upside),
+        _price(reading.high),
+        _move(reading.high_delta, reading.high_delta_percent, reading.high),
+        _odds(reading.downside),
+        _price(reading.low),
+        _move(reading.low_delta, reading.low_delta_percent, reading.low),
+        _odds(reading.inside),
+    )
+
+
+def _readings_for(
+    ticker: Ticker,
+    *,
+    as_of: datetime.date | None,
+    cache: dict[str, Any] | None,
+) -> list[RangeReading] | str:
     as_of = as_of or datetime.date.today()
+    key = f"{ticker.symbol}:{as_of.isoformat()}"
+    if cache is not None and key in cache:
+        return cache[key]
     try:
         bars = load_daily_bars(ticker)
     except Exception:
-        return _UNAVAILABLE
-    if not bars:
-        return _NO_BARS
-    return render_break_notes(break_notes(str(ticker.symbol), bars, as_of), as_of)
+        readings: list[RangeReading] | str = _UNAVAILABLE
+    else:
+        if not bars:
+            readings = _UNAVAILABLE
+        else:
+            readings = range_readings(bars, as_of, _price_for(ticker, bars))
+    if cache is not None:
+        cache[key] = readings
+    return readings
 
 
-def monday_break_notes_html(
-    tickers: Sequence[Ticker], *, as_of: datetime.date | None = None
-) -> SafeString | str:
-    """
-    Monday notes for several tickers, one block per symbol.
-    """
-    if not tickers:
-        return "No allocations."
-    as_of = as_of or datetime.date.today()
-    blocks: list[SafeString | str] = []
-    for ticker in tickers:
-        blocks.append(
-            format_html(
-                "<h3>{}</h3>{}",
-                ticker.symbol,
-                monday_break_note_html(ticker, as_of=as_of),
-            )
-        )
-    return format_html_join("", "{}", ([block] for block in blocks))
-
-
-def render_break_notes(notes: Sequence[BreakNote], as_of: datetime.date) -> SafeString:
-    """
-    A table of the weekly, monthly, and quarterly notes.
-    """
-    rows = format_html_join(
-        "",
-        "<tr><th>{}</th><td>{}</td><td>{}</td></tr>",
-        (
-            (
-                note.period.capitalize(),
-                note.summary,
-                _look_html(note.look),
-            )
-            for note in notes
-        ),
-    )
-    return format_html(
-        "<p>Finished bars as of {}. This does not change confidence.</p>"
-        + "<table><thead><tr><th>Horizon</th><th>Note</th><th>Look</th></tr>"
-        + "</thead><tbody>{}</tbody></table>",
-        as_of.isoformat(),
-        rows,
-    )
+def _price_for(ticker: Ticker, bars: list[dict[str, Any]]) -> Decimal | None:
+    price = getattr(ticker, "current_price", None)
+    if isinstance(price, Decimal) and price != 0:
+        return price
+    if isinstance(price, (int, str)) and Decimal(str(price)) != 0:
+        return Decimal(str(price))
+    close = bars[-1].get("close")
+    if close is None:
+        return None
+    return Decimal(str(close))
 
 
 def _source_date(value: Any) -> datetime.date:
@@ -144,9 +160,29 @@ def _source_date(value: Any) -> datetime.date:
     return datetime.datetime.fromisoformat(str(value)).date()
 
 
-def _look_html(look: str) -> SafeString | str:
-    if not look:
-        return "—"
-    sentences = look.split(" After ")
-    parts = [sentences[0], *[f"After {sentence}" for sentence in sentences[1:]]]
-    return format_html_join(mark_safe("<br>"), "{}", ((part,) for part in parts))
+def _odds(share: Decimal | None) -> str:
+    if share is None:
+        return "unseen"
+    points = (share * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    return f"{points}%"
+
+
+def _price(value: Decimal) -> str:
+    places = Decimal("0.01") if abs(value) >= 1 else Decimal("0.0001")
+    return str(value.quantize(places, rounding=ROUND_HALF_UP))
+
+
+def _move(delta: Decimal | None, percent: Decimal | None, level: Decimal) -> str:
+    if delta is None or percent is None:
+        return ""
+    places = Decimal("0.01") if abs(level) >= 1 else Decimal("0.0001")
+    shown = delta.quantize(places, rounding=ROUND_HALF_UP)
+    points = (percent * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    return f"{_signed(shown)} ({_signed(points)}%)"
+
+
+def _signed(value: Decimal | str) -> str:
+    text = str(value)
+    if text.startswith("-"):
+        return text
+    return f"+{text}"

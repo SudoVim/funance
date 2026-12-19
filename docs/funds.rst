@@ -36,10 +36,14 @@ rolls those into suggested portfolio-share changes
 (``confidence_shift_percentage``). Do not treat that figure as interest.
 Interest from sales is written by performance sync. See :doc:`portfolio`.
 
-The fund version change page lists the Monday break note for each
-allocation, and the allocation change page shows the note for that
-ticker. The note is a reading of finished bars. It does not write the
-confidence integers. See :doc:`tickers`.
+On the fund version change page, each allocation shows a range reading
+beside weekly, monthly, and quarterly confidence. The cell lists the
+chance of closing above the finished range, the top of the range with
+its dollar and percent distance from the current price, the chance of
+closing below the range, the bottom of the range with the same
+distance, and the chance of closing inside the range. The allocation
+change page shows the same readings next to those confidence fields.
+The reading does not write the confidence integers. See :doc:`tickers`.
 
 Version actions
 ---------------
