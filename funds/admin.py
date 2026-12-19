@@ -26,6 +26,7 @@ from holdings.models import (
     HoldingAccountGeneration,
     HoldingAccountSale,
 )
+from tickers.admin_break_note import monday_break_note_html, monday_break_notes_html
 
 
 @admin.register(Fund)
@@ -150,6 +151,7 @@ class FundVersionAdmin(DHModelAdmin[FundVersion]):
         "suggested_portfolio_change_value|dollars",
         "shares",
         "confidence_shift_percentage",
+        "monday_break_notes",
         "action_buttons",
     )
     change_actions = (
@@ -173,8 +175,19 @@ class FundVersionAdmin(DHModelAdmin[FundVersion]):
         "suggested_portfolio_change|number",
         "suggested_portfolio_change_percent|percent",
         "suggested_portfolio_change_value|dollars",
+        "monday_break_notes",
         "action_buttons",
     )
+
+    def monday_break_notes(self, obj: FundVersion) -> str:
+        tickers = [
+            allocation.ticker
+            for allocation in obj.allocations.select_related("ticker").order_by(
+                "-shares"
+            )
+        ]
+        return monday_break_notes_html(tickers)
+
     list_display = (
         "created_at",
         "fund",
@@ -314,8 +327,12 @@ class FundVersionAllocationAdmin(DHModelAdmin[FundVersionAllocation]):
         "start_value|dollars",
         "end_value|dollars",
         "latest_sale_date",
+        "monday_break_note",
         "links",
     )
+
+    def monday_break_note(self, obj: FundVersionAllocation) -> str:
+        return monday_break_note_html(obj.ticker)
 
     def links(self, obj: FundVersionAllocation) -> str:
         return format_html_join(
