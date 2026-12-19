@@ -1,6 +1,10 @@
 HTTP API
 ========
 
+``GET /healthz`` returns 200 when the process can serve requests. It
+does not require authentication, and a Host that is not in
+``ALLOWED_HOSTS`` still gets 200. Pattern id ``healthz-readiness``.
+
 Routes mount at ``/api/v1/``. ``api/urls.py`` builds one DRF router from
 ``funds.api.register_routes`` and ``holdings.api.register_routes``, then
 includes ``accounts.api``. Knox token auth. Settings set the

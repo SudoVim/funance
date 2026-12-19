@@ -51,6 +51,7 @@ What to open
   ``deploy-env``.
 * **An HTTP route.** ``funds/api.py`` and ``holdings/api.py``
   ``register_routes``, or ``accounts/api.py``. See :doc:`api`.
+  ``/healthz`` is the readiness path. Pattern id ``healthz-readiness``.
 * **An admin button.** The ``change_actions`` tuple on the matching
   ``*Admin`` class. The button calls a module-level function. See
   :doc:`conventions`.

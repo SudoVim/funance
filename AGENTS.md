@@ -57,6 +57,8 @@ Django admin (`/admin`, no trailing slash in the URLconf) is the operational UI.
 
 Background work is django-rq, not Celery. Queues are `default` and `low` (`funance/settings.py`). Jobs use `@job` and `.delay()`. Celery is a dependency and is unused. `funance/schedules.py` is imported by `run_scheduler` and is empty.
 
+`GET /healthz` returns 200 when the process can serve requests. It does not require authentication, and it does not depend on `ALLOWED_HOSTS` matching the probe Host. `/admin` stays the admin entry point. Pattern id `healthz-readiness`.
+
 The REST API is thin. Knox token auth. Settings set the authentication class and a page size of 100, and do not set `DEFAULT_PERMISSION_CLASSES`. Views that need a user set `IsAuthenticated` themselves.
 
 - `POST /api/v1/accounts/login`, `logout`, `logoutall`; `GET /api/v1/accounts/account`

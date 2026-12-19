@@ -70,6 +70,10 @@ WhiteNoise when ``DEBUG`` is off. That command writes an access line per
 request. An unhandled exception is written to stderr with its traceback,
 and admins are not mailed. Compose overrides ``web`` back to
 ``runserver``, and ``DEBUG`` on keeps Django's console logging.
+``GET /healthz`` returns 200 when the process can serve requests. It
+does not require authentication, and it does not depend on
+``ALLOWED_HOSTS`` matching the probe Host. ``/admin`` stays the admin
+entry point. Pattern id ``healthz-readiness``.
 ``SECRET_KEY``, ``DEBUG``, ``ALLOWED_HOSTS``, the database
 password, and the Redis URL come from the environment. With ``DEBUG``
 off, a blank ``SECRET_KEY`` or database password refuses to start.
