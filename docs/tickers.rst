@@ -25,3 +25,12 @@ Jobs in ``tickers/tickers.py``:
 ``query_info`` and ``query_daily``. Holding-account and portfolio
 ``update_tickers`` enqueue the same pair. See :doc:`holdings` and
 :doc:`portfolio`.
+
+The ticker change page shows the Monday break note for the last finished
+week, month, and quarter. ``tickers/break_note.py`` builds that note from
+the stored daily bars. Weekly and monthly rows show the setup beside the
+ticker's own base rate. A look is suggested only for a weekly setup seen
+at least 30 times whose upside or downside differs from the base rate by
+at least 10 percentage points. A quarterly row shows the count. The note
+does not change confidence. The same note is on the fund version and
+allocation change pages. See :doc:`funds`.
