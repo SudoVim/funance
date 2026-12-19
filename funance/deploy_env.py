@@ -4,10 +4,13 @@ Deploy settings read from the environment.
 Pattern ``deploy-env``. A blank value is the same as an unset variable.
 Host and CI leave these unset and keep the local defaults. The image sets
 ``DEBUG=False``. Compose turns debug back on for ``runserver``.
+With debug off, a missing ``SECRET_KEY`` or ``DB_PASSWORD`` refuses to start.
 """
 
 import os
 from collections.abc import Mapping
+
+from django.core.exceptions import ImproperlyConfigured
 
 # Already-public local defaults. Production sets the environment instead.
 DEV_SECRET_KEY = "django-insecure-(8#1x7ozls)paa!t25te_pq^6uf1t#d$(w7$vl1b*b1aad$$p_"
@@ -65,12 +68,25 @@ def env_csv(name: str, environ: Mapping[str, str] | None = None) -> list[str]:
     return [part.strip() for part in raw.split(",") if part.strip()]
 
 
-def secret_key(environ: Mapping[str, str] | None = None) -> str:
-    return env_str("SECRET_KEY", DEV_SECRET_KEY, environ)
-
-
 def debug_enabled(environ: Mapping[str, str] | None = None) -> bool:
     return env_bool("DEBUG", True, environ)
+
+
+def _secret_or_local_default(
+    name: str, default: str, environ: Mapping[str, str] | None = None
+) -> str:
+    raw = _raw(name, environ)
+    if raw is not None:
+        return raw
+    if debug_enabled(environ):
+        return default
+    raise ImproperlyConfigured(
+        f"{name} must be set to a non-blank value when DEBUG is off"
+    )
+
+
+def secret_key(environ: Mapping[str, str] | None = None) -> str:
+    return _secret_or_local_default("SECRET_KEY", DEV_SECRET_KEY, environ)
 
 
 def allowed_hosts(environ: Mapping[str, str] | None = None) -> list[str]:
@@ -81,7 +97,7 @@ def allowed_hosts(environ: Mapping[str, str] | None = None) -> list[str]:
 
 
 def db_password(environ: Mapping[str, str] | None = None) -> str:
-    return env_str("DB_PASSWORD", DEV_DB_PASSWORD, environ)
+    return _secret_or_local_default("DB_PASSWORD", DEV_DB_PASSWORD, environ)
 
 
 def redis_url(environ: Mapping[str, str] | None = None) -> str:

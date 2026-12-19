@@ -40,12 +40,15 @@ COPY --chown=app:app . /code/
 
 # Repo-root funance_data and django_helpers are symlinks into the submodules.
 # Copy the package trees so imports work with no bind mount.
+# collectstatic loads settings with DEBUG=False. These values are only for
+# the build and are not copied into the image environment.
 WORKDIR /code
 RUN rm -rf funance_data django_helpers \
     && cp -a subs/SudoVim/funance-data/funance_data funance_data \
     && cp -a subs/SudoVim/django-helpers/django_helpers django_helpers \
     && rm -rf subs \
-    && python manage.py collectstatic --noinput
+    && SECRET_KEY=collectstatic DB_PASSWORD=collectstatic \
+        python manage.py collectstatic --noinput
 
 EXPOSE 8005
 CMD ["gunicorn", "funance.wsgi:application", "--bind", "0.0.0.0:8005", "--workers", "2", "--access-logfile", "-"]

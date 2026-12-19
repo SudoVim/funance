@@ -3,7 +3,7 @@ volumes:
   elastic-data:
 
 # Local defaults. The image itself sets DEBUG=False and runs gunicorn.
-# Blank SECRET_KEY keeps the insecure local key in settings.
+# Blank SECRET_KEY keeps the insecure local key while DEBUG is on.
 x-deploy-environment: &deploy-environment
   DEBUG: ${DEBUG:-True}
   SECRET_KEY: ${SECRET_KEY:-}
