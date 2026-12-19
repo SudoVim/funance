@@ -72,7 +72,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/4.0/howto/deployment/checklist/
 
-# Pattern deploy-env. Blank environment values fall back to local defaults.
+# Pattern deploy-env. With DEBUG on, blank SECRET_KEY and DB_PASSWORD use
+# the local defaults. With DEBUG off, a blank value refuses to start.
 SECRET_KEY = secret_key()
 
 # Unset DEBUG stays on for host and CI. The image sets DEBUG=False.

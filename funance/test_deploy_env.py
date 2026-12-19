@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase
 
 from funance.deploy_env import (
@@ -53,6 +54,33 @@ class DeployEnvTests(SimpleTestCase):
     def test_debug_rejects_unknown_values(self):
         with self.assertRaises(ValueError):
             debug_enabled({"DEBUG": "sometimes"})
+
+    def test_debug_on_keeps_local_secret_defaults(self):
+        self.assertEqual(secret_key({"DEBUG": "True"}), DEV_SECRET_KEY)
+        self.assertEqual(secret_key({"DEBUG": "1", "SECRET_KEY": "  "}), DEV_SECRET_KEY)
+        self.assertEqual(db_password({"DEBUG": "yes"}), DEV_DB_PASSWORD)
+        self.assertEqual(
+            db_password({"DEBUG": "on", "DB_PASSWORD": ""}), DEV_DB_PASSWORD
+        )
+
+    def test_debug_off_requires_non_blank_secrets(self):
+        debug_off = {"DEBUG": "False"}
+        with self.assertRaises(ImproperlyConfigured):
+            secret_key(debug_off)
+        with self.assertRaises(ImproperlyConfigured):
+            secret_key({"DEBUG": "False", "SECRET_KEY": "  "})
+        with self.assertRaises(ImproperlyConfigured):
+            db_password(debug_off)
+        with self.assertRaises(ImproperlyConfigured):
+            db_password({"DEBUG": "0", "DB_PASSWORD": ""})
+        self.assertEqual(
+            secret_key({"DEBUG": "False", "SECRET_KEY": "production-secret"}),
+            "production-secret",
+        )
+        self.assertEqual(
+            db_password({"DEBUG": "False", "DB_PASSWORD": "db-secret"}),
+            "db-secret",
+        )
 
     def test_empty_cors_adds_no_origin(self):
         self.assertEqual(cors_allowed_origins({}), list(LOCAL_CORS_ORIGINS))
@@ -162,3 +190,66 @@ class WsgiBootTests(SimpleTestCase):
             check=False,
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
+
+    def _import_settings(
+        self, extra: dict[str, str]
+    ) -> subprocess.CompletedProcess[str]:
+        root = Path(__file__).resolve().parent.parent
+        env = os.environ.copy()
+        env["DJANGO_SETTINGS_MODULE"] = "funance.settings"
+        env.pop("SECRET_KEY", None)
+        env.pop("DB_PASSWORD", None)
+        env.update(extra)
+        return subprocess.run(
+            [sys.executable, "-c", "import funance.settings"],
+            cwd=root,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_debug_on_imports_without_secrets(self):
+        completed = self._import_settings({"DEBUG": "True"})
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
+    def test_debug_off_exits_when_a_secret_is_missing(self):
+        missing_key = self._import_settings(
+            {"DEBUG": "False", "DB_PASSWORD": "db-secret"}
+        )
+        self.assertNotEqual(missing_key.returncode, 0)
+        self.assertIn("SECRET_KEY", missing_key.stderr)
+
+        missing_password = self._import_settings(
+            {"DEBUG": "False", "SECRET_KEY": "production-secret"}
+        )
+        self.assertNotEqual(missing_password.returncode, 0)
+        self.assertIn("DB_PASSWORD", missing_password.stderr)
+
+        blank = self._import_settings(
+            {
+                "DEBUG": "False",
+                "SECRET_KEY": "  ",
+                "DB_PASSWORD": "db-secret",
+            }
+        )
+        self.assertNotEqual(blank.returncode, 0)
+        self.assertIn("SECRET_KEY", blank.stderr)
+
+    def test_debug_off_imports_when_secrets_are_set(self):
+        completed = self._import_settings(
+            {
+                "DEBUG": "False",
+                "SECRET_KEY": "production-secret",
+                "DB_PASSWORD": "db-secret",
+            }
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
+    def test_image_build_collectstatic_sets_build_only_secrets(self):
+        dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text()
+        command = dockerfile.split("python manage.py collectstatic", 1)[0]
+        self.assertIn("SECRET_KEY=collectstatic", command)
+        self.assertIn("DB_PASSWORD=collectstatic", command)
+        self.assertNotIn("ENV SECRET_KEY", dockerfile)
+        self.assertNotIn("ENV DB_PASSWORD", dockerfile)

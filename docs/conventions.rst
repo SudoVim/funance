@@ -71,8 +71,9 @@ request. An unhandled exception is written to stderr with its traceback,
 and admins are not mailed. Compose overrides ``web`` back to
 ``runserver``, and ``DEBUG`` on keeps Django's console logging.
 ``SECRET_KEY``, ``DEBUG``, ``ALLOWED_HOSTS``, the database
-password, and the Redis URL come from the environment. Pattern id
-``deploy-env``.
+password, and the Redis URL come from the environment. With ``DEBUG``
+off, a blank ``SECRET_KEY`` or database password refuses to start.
+Pattern id ``deploy-env``.
 
 Patterns catalog
 ----------------
