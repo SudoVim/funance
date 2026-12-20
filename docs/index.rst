@@ -36,8 +36,10 @@ What to open
 * **Saving a parse into Postgres.** ``holdings/account.py``. Sync
   rewrites actions and sales so split-adjusted units stay consistent.
   As-of cost basis is ``cost_basis_as_of`` over those stored rows.
-  Pattern id ``split-adjusted-position-sync``. The purpose of the
-  synced models and the assumptions they rely on are in
+  Pattern id ``split-adjusted-position-sync``. A reverse split or
+  merger rename is recorded so an older allocated ticker still finds
+  the live position. Pattern id ``symbol-rename-mapping``. The purpose
+  of the synced models and the assumptions they rely on are in
   :doc:`holdings`.
 * **In-memory buy, sale, and cashflow math.** ``holdings/positions/``.
 * **Fund versions, confidence, or share actions.** ``funds/funds.py``,
@@ -46,7 +48,8 @@ What to open
 * **A new portfolio version.** ``funds/portfolio/portfolio.py``
   ``create_new_versions``. Sale, dividend, and cost-basis figures
   for that version are ``funds/portfolio/version_figures.py``.
-  Pattern id ``version-cost-basis-as-of``.
+  Pattern id ``version-cost-basis-as-of``. An older allocation to a
+  renamed ticker is pattern id ``symbol-rename-mapping``.
 * **Week, month, or quarter performance.** ``funds/portfolio/performance.py``
   and :doc:`portfolio`.
 * **A reporting application.** ``funance/reporting.py``. The named

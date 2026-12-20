@@ -20,7 +20,14 @@ class SafeDecimalField(serializers.DecimalField):
     def get_attribute(self, instance: Any) -> Any:
         try:
             return super().get_attribute(instance)
-        except (AssertionError, TypeError, ZeroDivisionError, decimal.InvalidOperation):
+        except (
+            AssertionError,
+            IndexError,
+            TypeError,
+            ValueError,
+            ZeroDivisionError,
+            decimal.InvalidOperation,
+        ):
             return None
 
 

@@ -10,7 +10,9 @@ end date. An open version's current cost is remaining purchase cost of
 the stored book. Both ends use the same Postgres FIFO as
 ``holdings.account.cost_basis_as_of``. They match positions by
 ``ticker_symbol``, including rows whose ``ticker`` foreign key is still
-null. They do not open ``HoldingAccountDocument`` files.
+null. An allocated ticker that was renamed is resolved through
+``HoldingAccountSymbolRename``. They do not open
+``HoldingAccountDocument`` files.
 Value change separate from cost basis is the change in unrealized gain:
 market-value change minus cost-basis change.
 """
@@ -19,16 +21,18 @@ from __future__ import annotations
 
 import datetime
 from collections import defaultdict
+from collections.abc import Iterable
 from decimal import Decimal
 
 from funds.models import FundVersionAllocation
 from funds.portfolio.models import Portfolio, PortfolioVersion
-from holdings.account import latest_statement_date
+from holdings.account import latest_statement_date, resolve_positions_for_symbols
 from holdings.models import (
     HoldingAccountAction,
     HoldingAccountGeneration,
     HoldingAccountPosition,
     HoldingAccountSale,
+    HoldingAccountSymbolRename,
 )
 
 MONEY = Decimal("0.00000001")
@@ -162,22 +166,32 @@ class _PortfolioCostBook:
         for action in HoldingAccountAction.objects.filter(
             position__holding_account__portfolio=portfolio,
         ).order_by("purchased_on", "action"):
-            actions_by_position[action.position.pk].append(action)
+            position_id = action.position_id  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType, reportUnknownVariableType]
+            actions_by_position[position_id].append(action)
 
         self.positions_by_account: dict[object, list[HoldingAccountPosition]] = (
             defaultdict(list)
         )
         self.actions_by_position = actions_by_position
+        self.renames_by_account: dict[object, dict[str, str]] = defaultdict(dict)
         for position in positions:
-            self.positions_by_account[position.holding_account.pk].append(position)
+            account_id = position.holding_account_id  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType, reportUnknownVariableType]
+            self.positions_by_account[account_id].append(position)
+        for rename in HoldingAccountSymbolRename.objects.filter(
+            holding_account__portfolio=portfolio,
+        ):
+            account_id = rename.holding_account_id  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType, reportUnknownVariableType]
+            self.renames_by_account[account_id][rename.from_symbol] = rename.to_symbol
 
     def cost_as_of(self, as_of: datetime.date, symbols: set[str]) -> Decimal:
         total = Decimal("0")
         for account in self.accounts:
             statement_date = self.statement_dates[account.pk]
-            for position in self.positions_by_account[account.pk]:
-                if position.ticker_symbol not in symbols:
-                    continue
+            for position in resolve_positions_for_symbols(
+                self.positions_by_account[account.pk],
+                symbols,
+                self.renames_by_account[account.pk],
+            ):
                 total += _remaining_cost(
                     self.actions_by_position[position.pk],
                     as_of,
@@ -193,6 +207,23 @@ def _cost_book(portfolio: Portfolio) -> _PortfolioCostBook:
     book = _PortfolioCostBook(portfolio)
     setattr(portfolio, "_version_cost_book", book)
     return book
+
+
+def attach_cost_books(versions: Iterable[PortfolioVersion]) -> None:
+    """
+    Load one cost book per portfolio and share it across *versions*.
+
+    List serialization builds a separate ``Portfolio`` instance per row,
+    so caching on one instance would rebuild the book for every version.
+    """
+    books: dict[object, _PortfolioCostBook] = {}
+    for version in versions:
+        portfolio = version.portfolio
+        book = books.get(portfolio.pk)
+        if book is None:
+            book = _PortfolioCostBook(portfolio)
+            books[portfolio.pk] = book
+        setattr(portfolio, "_version_cost_book", book)
 
 
 def _reconstructed_cost_basis(

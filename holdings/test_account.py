@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, call
 from django_helpers.tests import DHTestCase
 from holdings.account import (
     cost_basis_as_of,
+    follow_symbol_rename,
     parse_positions,
     shore_up_buy_actions,
     sync_position_actions,
@@ -521,6 +522,60 @@ class SplitAdjustedSyncTests(AccountTestCase):
                 datetime.date(2026, 4, 1),
                 symbols=["NEW"],
             ),
+        )
+        self.assertEqual(
+            {"OLD": "NEW"},
+            self.holding_account.symbol_renames_dict,
+        )
+        self.assertEqual(
+            Decimal("200"),
+            cost_basis_as_of(
+                self.holding_account,
+                datetime.date(2026, 4, 1),
+                symbols=["OLD"],
+            ),
+        )
+        self.assertEqual(
+            Decimal("200"),
+            cost_basis_as_of(
+                self.holding_account,
+                datetime.date(2026, 4, 1),
+                symbols=["OLD", "NEW"],
+            ),
+        )
+
+    def test_transitive_rename_resolves_original_symbol(self) -> None:
+        positions = PositionSet()
+        _ = positions.add_buy(
+            "AAA",
+            datetime.date(2026, 5, 1),
+            Decimal("10"),
+            Decimal("10"),
+        )
+        sync_positions(self.holding_account, positions)
+
+        positions.add_split("AAA", "BBB", Decimal("5"))
+        sync_positions(self.holding_account, positions)
+        positions.add_split("BBB", "CCC", Decimal("5"))
+        sync_positions(self.holding_account, positions)
+
+        self.assertEqual(
+            {"AAA": "BBB", "BBB": "CCC"},
+            self.holding_account.symbol_renames_dict,
+        )
+        self.assertEqual(
+            Decimal("100"),
+            cost_basis_as_of(
+                self.holding_account,
+                datetime.date(2026, 5, 1),
+                symbols=["AAA"],
+            ),
+        )
+
+    def test_rename_cycle_does_not_loop(self) -> None:
+        self.assertEqual(
+            "AAA",
+            follow_symbol_rename("AAA", {"AAA": "BBB", "BBB": "AAA"}),
         )
 
     def test_statement_opening_buy_counts_before_statement_date(self) -> None:

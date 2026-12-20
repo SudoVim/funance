@@ -14,6 +14,7 @@ from holdings.models import (
     HoldingAccountGeneration,
     HoldingAccountPosition,
     HoldingAccountSale,
+    HoldingAccountSymbolRename,
 )
 from holdings.positions.position import Position
 from holdings.positions.position_set import PositionSet
@@ -72,7 +73,13 @@ def latest_statement_date(self: HoldingAccount) -> datetime.date | None:
     )
     if statement is None:
         return None
-    return statement_filename_date(statement)
+    try:
+        return statement_filename_date(statement)
+    except (AssertionError, IndexError, ValueError):
+        # A stored name such as statement.csv is not a statement-MMDDYYYY
+        # filename. As-of cost still FIFO-replays actions; it just has no
+        # statement-day opening-buy exception.
+        return None
 
 
 @transaction.atomic
@@ -97,11 +104,30 @@ def sync_positions(self: HoldingAccount, positions: PositionSet) -> None:
         ha_position.cost_basis = position.cost_basis
         ha_position.save()
 
+    sync_symbol_renames(self, positions)
+
     # An empty parse (no documents) must not wipe stored positions. A
     # non-empty parse is the current book, so symbols that disappeared
     # after a reverse split or merger rename are removed with their rows.
     if parsed_symbols:
         _ = self.positions.exclude(ticker_symbol__in=parsed_symbols).delete()
+
+
+def sync_symbol_renames(self: HoldingAccount, positions: PositionSet) -> None:
+    """
+    Record reverse-split and merger renames observed on this parse.
+
+    Mappings stay after the old ``HoldingAccountPosition`` is deleted, so
+    an older allocation to the previous ticker can still find the live row.
+    """
+    for from_symbol, to_symbol in positions.renames.items():
+        if from_symbol == to_symbol:
+            continue
+        _ = HoldingAccountSymbolRename.objects.update_or_create(
+            holding_account=self,
+            from_symbol=from_symbol,
+            defaults={"to_symbol": to_symbol},
+        )
 
 
 def sync_position_actions(self: HoldingAccountPosition, position: Position) -> None:
@@ -259,6 +285,47 @@ def position_cost_basis_as_of(
     return Decimal(sum((quantity * price for quantity, price in lots), Decimal("0")))
 
 
+def follow_symbol_rename(symbol: str, renames: dict[str, str]) -> str:
+    """
+    Walk old-to-new ticker mappings, stopping on a cycle.
+    """
+    seen: set[str] = set()
+    current = symbol
+    while current in renames and current not in seen:
+        seen.add(current)
+        nxt = renames[current]
+        if nxt == current:
+            break
+        current = nxt
+    return current
+
+
+def resolve_positions_for_symbols(
+    positions: Iterable[HoldingAccountPosition],
+    symbols: Iterable[str],
+    renames: dict[str, str],
+) -> list[HoldingAccountPosition]:
+    """
+    Match allocated tickers to live positions, following rename chains.
+
+    A live row for the allocated symbol wins. Otherwise the chain is
+    followed to the current ticker. Resolved position primary keys are
+    deduplicated so OLD and NEW do not count the same holding twice.
+    """
+    by_symbol = {position.ticker_symbol: position for position in positions}
+    resolved: list[HoldingAccountPosition] = []
+    seen: set[object] = set()
+    for symbol in symbols:
+        position = by_symbol.get(symbol)
+        if position is None:
+            position = by_symbol.get(follow_symbol_rename(symbol, renames))
+        if position is None or position.pk in seen:
+            continue
+        seen.add(position.pk)
+        resolved.append(position)
+    return resolved
+
+
 def cost_basis_as_of(
     self: HoldingAccount,
     as_of: datetime.date,
@@ -268,12 +335,17 @@ def cost_basis_as_of(
     Remaining purchase cost of this account's stored positions through *as_of*.
 
     Uses Postgres rows written by ``sync_positions``. Does not open uploaded
-    statement or activity files.
+    statement or activity files. An allocated symbol that was renamed is
+    resolved through ``HoldingAccountSymbolRename``.
     """
     statement_date = latest_statement_date(self)
-    positions = self.positions.all()
+    positions: Iterable[HoldingAccountPosition] = self.positions.all()
     if symbols is not None:
-        positions = positions.filter(ticker_symbol__in=list(symbols))
+        positions = resolve_positions_for_symbols(
+            positions,
+            symbols,
+            self.symbol_renames_dict,
+        )
 
     total = Decimal("0")
     for position in positions:

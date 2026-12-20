@@ -211,3 +211,9 @@ class CopyTests(PositionSetTestCase):
         self.assertEqual(
             self.position_set.to_python(), self.position_set.copy().to_python()
         )
+
+    def test_copy_keeps_symbol_renames(self) -> None:
+        self.position_set.add_split("AAPL", "AAPL2", Decimal("2"))
+        copied = self.position_set.copy()
+        self.assertEqual({"AAPL": "AAPL2"}, copied.renames)
+        self.assertIn("AAPL2", copied)

@@ -146,6 +146,12 @@ Scope:
   still null still counts. Live ``FundVersion.cost_basis`` skips that
   row. Open-version ``current_cost_basis`` uses the same
   ``ticker_symbol`` match as ``start_cost_basis``.
+* An older version can still allocate a ticker that a later reverse
+  split or merger renamed. Cost then follows
+  ``HoldingAccountSymbolRename`` to the live position. A chain such
+  as ``A`` to ``B`` to ``C`` is followed, and a cycle stops. If the
+  version allocates both the old and new ticker, the live position is
+  counted once. Pattern id ``symbol-rename-mapping``.
 
 Rollover-day boundaries:
 
@@ -173,6 +179,15 @@ Postgres rows:
   ``parse_and_sync_positions`` has written the latest documents.
   After a split or distribution, stored quantities are current-unit
   quantities. Remaining dollar cost is what a split leaves unchanged.
+  After a rename, that same one-time ``parse_positions`` resync also
+  writes the ``HoldingAccountSymbolRename`` rows those older
+  allocations need.
+* ``GET /api/v1/portfolio_versions`` loads one cost book per
+  portfolio for the page, so listing several versions does not
+  rebuild that book per row.
+* A statement filename that does not match
+  ``statement-MMDDYYYY-...`` does not 500 the portfolio version
+  payload. As-of cost still FIFO-replays stored actions.
 * A statement opening buy is dated on the statement day and stands
   for shares already held then. An as-of date before the statement
   still includes those opening buys.

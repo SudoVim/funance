@@ -19,7 +19,7 @@ from funds.portfolio.version_summary import (
     version_summary_context,
     write_version_summary,
 )
-from holdings.account import cost_basis_as_of
+from holdings.account import cost_basis_as_of, sync_positions
 from holdings.models import (
     HoldingAccount,
     HoldingAccountAction,
@@ -28,6 +28,7 @@ from holdings.models import (
     HoldingAccountPosition,
     HoldingAccountSale,
 )
+from holdings.positions.position_set import PositionSet
 from tickers.models import Ticker
 
 
@@ -351,6 +352,62 @@ class VersionSummaryTests(TestCase):
                 datetime.date(2026, 10, 31),
                 symbols=["AAPL", "MSFT", "WM"],
             ),
+        )
+
+    def test_renamed_allocation_resolves_old_symbol_without_double_count(self):
+        Ticker.objects.create(symbol="OLD", current_price=Decimal("40"))
+        Ticker.objects.create(symbol="NEW", current_price=Decimal("40"))
+        positions = PositionSet()
+        _ = positions.add_buy(
+            "OLD",
+            datetime.date(2026, 4, 1),
+            Decimal("10"),
+            Decimal("20"),
+        )
+        sync_positions(self.holding_account, positions)
+        positions.add_split("OLD", "NEW", Decimal("5"))
+        sync_positions(self.holding_account, positions)
+
+        self.parent_fund_version.allocations.all().delete()
+        FundVersionAllocation.objects.create(
+            version=self.parent_fund_version,
+            ticker_id="OLD",
+            version_action=FundVersionAllocation.VersionAction.FLOAT,
+            shares=80,
+        )
+        self.parent_version.active = False
+        self.parent_version.save(update_fields=["active"])
+
+        self.assertEqual(
+            Decimal("200.00000000"),
+            start_cost_basis(self.parent_version),
+        )
+        self.assertEqual(
+            Decimal("200.00000000"),
+            current_cost_basis(self.parent_version),
+        )
+        self.assertEqual(
+            Decimal("200"),
+            cost_basis_as_of(
+                self.holding_account,
+                datetime.date(2026, 9, 30),
+                symbols=["OLD"],
+            ),
+        )
+
+        FundVersionAllocation.objects.create(
+            version=self.parent_fund_version,
+            ticker_id="NEW",
+            version_action=FundVersionAllocation.VersionAction.FLOAT,
+            shares=20,
+        )
+        self.assertEqual(
+            Decimal("200.00000000"),
+            start_cost_basis(self.parent_version),
+        )
+        self.assertEqual(
+            Decimal("200.00000000"),
+            current_cost_basis(self.parent_version),
         )
 
     def test_version_list_cost_basis_queries_stay_bounded(self):

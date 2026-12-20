@@ -59,15 +59,20 @@ Funds, from ``funds/api.py``:
   account-wide closed-sale proceeds in the version window. Dividend
   revenue is account-wide dividend generations in that window. Cost
   basis is remaining purchase cost of this version's allocated
-  tickers, matched by ``ticker_symbol``. Start cost is the day
+  tickers, matched by ``ticker_symbol``. An older allocation to a
+  ticker that a reverse split or merger renamed is resolved through
+  ``HoldingAccountSymbolRename``. Start cost is the day
   before ``started_at``. A closed version's current cost is through
   ``ended_at``. An open version uses the stored book. Both ends
   FIFO-replay synced Postgres actions, the same dollars as
   ``holdings.account.cost_basis_as_of``. They do not open uploaded
-  statement or activity files. Cost basis change is current cost
-  minus start cost. Value change separate from cost basis is
-  market-value change minus that cost-basis change. Rollover-day
-  boundaries and the rest of the assumptions are on :doc:`funds`.
+  statement or activity files. A statement filename that does not
+  match ``statement-MMDDYYYY-...`` does not 500 this payload. Listing
+  several versions loads one cost book per portfolio. Cost basis
+  change is current cost minus start cost. Value change separate from
+  cost basis is market-value change minus that cost-basis change.
+  Rollover-day boundaries and the rest of the assumptions are on
+  :doc:`funds`. Pattern id ``symbol-rename-mapping``.
 
 Holdings, from ``holdings/api.py``:
 
@@ -80,8 +85,10 @@ Holdings, from ``holdings/api.py``:
   rows with ``quantity`` greater than zero. ``cost_basis`` is the value
   ``sync_positions`` stored on the position. As-of remaining cost is
   ``holdings.account.cost_basis_as_of``, which FIFO-replays stored
-  actions. Serializers and views read Postgres. They do not reopen
-  uploaded statement or activity files on the request.
+  actions and resolves a renamed ticker through
+  ``HoldingAccountSymbolRename``. Serializers and views read Postgres.
+  They do not reopen uploaded statement or activity files on the
+  request.
 
 Serializers are not a complete view of the models.
 ``FundSerializer`` includes ``portfolio_shares``, ``position_value``,

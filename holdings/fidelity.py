@@ -29,9 +29,13 @@ def statement_filename_date(document: HoldingAccountDocument) -> datetime.date:
     Statement date from the document filename. Does not read the file body.
     """
     name = document.document.name or ""
-    file_str = name.split("/")[-1].split("-")[1]
+    parts = name.split("/")[-1].split("-")
+    if len(parts) < 2:
+        raise ValueError(f"Statement filename is missing a date: {name}")
+    file_str = parts[1]
     m = re.search(r"(\d+)", file_str)
-    assert m is not None
+    if m is None:
+        raise ValueError(f"Statement filename is missing a date: {name}")
 
     raw_date = m.groups()[0]
     return datetime.datetime.strptime(raw_date, "%m%d%Y").date()

@@ -41,7 +41,8 @@ Parse, then sync
 ``Position.add_split`` and ``Position.add_distribution`` rescale buys,
 available lots, and sale lots into the new share units. A reverse split
 or merger that changes the ticker moves the in-memory position from the
-old symbol to the new one (``PositionSet.add_split``).
+old symbol to the new one (``PositionSet.add_split``). That parse also
+records the old-to-new mapping on the ``PositionSet``.
 
 ``sync_positions`` writes that set. For each symbol it gets or creates a
 ``HoldingAccountPosition``, then calls ``sync_position_actions``,
@@ -49,11 +50,14 @@ old symbol to the new one (``PositionSet.add_split``).
 ``sync_position_generations``. It then stores ``quantity`` and
 ``cost_basis``. Actions and sales are rewritten from the parsed
 position, so stored rows stay in the current split- and
-distribution-adjusted units. After a rename, the old symbol is absent
-from the parse and that ``HoldingAccountPosition`` is deleted, which
-drops its actions, sales, and generations. History for the renamed
-holding lives on the new symbol. An empty parse does not delete stored
-positions.
+distribution-adjusted units. ``sync_symbol_renames`` writes each
+observed old-to-new mapping onto ``HoldingAccountSymbolRename``,
+alongside ``HoldingAccount.aliases_dict``. After a rename, the old
+symbol is absent from the parse and that ``HoldingAccountPosition`` is
+deleted, which drops its actions, sales, and generations. History for
+the renamed holding lives on the new symbol. The rename row stays, so
+an older allocation to the previous ticker can still find that live
+position. An empty parse does not delete stored positions.
 
 Append-only action sync would skip rows dated on or before the latest
 stored date. A later split would then leave earlier buys in pre-split
@@ -66,8 +70,9 @@ Existing rows written by the old append-only sync are not rewritten
 automatically on deploy. After deploying this change, run
 ``parse_positions`` once per holding account, from the admin action or
 ``POST /api/v1/holding_accounts/{id}/parse_positions/``, so stored
-actions and sales are rewritten in split-adjusted units and any stale
-renamed-symbol positions are cleaned up.
+actions and sales are rewritten in split-adjusted units, any stale
+renamed-symbol positions are cleaned up, and reverse-split or merger
+renames are recorded in ``HoldingAccountSymbolRename``.
 
 When a reverse split or merger deletes the old symbol's
 ``HoldingAccountPosition``, its manual ``ticker`` foreign-key link is
@@ -81,9 +86,15 @@ sets ``remaining_quantity``.
 
 ``cost_basis_as_of`` FIFO-replays stored ``HoldingAccountAction`` rows
 through a date. It reads the statement date from the document filename
-in Postgres and does not open the uploaded file. HTTP serializers and
-views use this stored state. They do not reparse
-``HoldingAccountDocument`` files from disk on a request.
+in Postgres and does not open the uploaded file. If that filename does
+not match ``statement-MMDDYYYY-...``, the helper treats the statement
+date as missing and still returns remaining cost. An allocated symbol
+that is no longer a live ``ticker_symbol`` is resolved through
+``HoldingAccountSymbolRename``, including a chain such as ``A`` to
+``B`` to ``C``. A cycle stops. Resolved position primary keys are
+deduplicated, so asking for both the old and new ticker counts that
+holding once. HTTP serializers and views use this stored state. They
+do not reparse ``HoldingAccountDocument`` files from disk on a request.
 
 Purpose and assumptions
 -----------------------
@@ -156,9 +167,22 @@ Split, rename, and replay assumptions:
   manual ``ticker`` link. The new symbol's row starts with
   ``ticker = NULL`` until it is relinked in Django admin. Until then,
   ``positions_by_ticker`` and ``allocate_from_position`` skip it.
+* ``HoldingAccountSymbolRename`` stores that old-to-new mapping when
+  sync observes it. Purpose: older portfolio versions still allocate
+  the ticker that was current when the version was snapshotted.
+  Assumptions: a live position for the allocated symbol wins; otherwise
+  the chain is followed to the current ticker; a cycle stops; OLD and
+  NEW on the same lookup count the live position once. The mapping is
+  recorded on ``parse_positions`` / ``sync_positions``. It is not
+  inferred later from deleted rows. Pattern id
+  ``symbol-rename-mapping``.
 * Deploying this rewrite does not convert rows already stored by the
-  old append-only sync. Run ``parse_positions`` once per holding
-  account after deploy.
+  old append-only sync, and it does not invent rename rows for
+  accounts that have not been parsed since. Run ``parse_positions``
+  once per holding account after deploy.
+* A statement filename that does not contain ``-<MMDDYYYY>-`` does not
+  fail an as-of cost or portfolio-version request. Parse still needs a
+  real statement date.
 * FIFO is the lot matching rule for remaining cost and for
   ``shore_up_buy_actions``.
 * ``cost_basis_as_of`` can trust Postgres only after
@@ -327,6 +351,10 @@ Non-obvious notes
   old symbol's position. Generations stay append-only by date.
   ``reset_positions`` still clears stored actions, sales, and
   generations. Pattern id ``split-adjusted-position-sync``.
+* ``symbol-rename-mapping``. Sync records reverse-split and merger
+  renames so as-of cost and version figures can resolve an older
+  allocated ticker to the live position. Pattern id
+  ``symbol-rename-mapping``.
 * ``action-list-rejects-earlier-dates``. ``ActionList.append`` rejects an
   action dated before the previous one. ``Position.add_buy`` then returns
   ``None``. ``Position.add_sale`` returns ``None`` and an empty

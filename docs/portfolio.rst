@@ -72,7 +72,9 @@ includes ``sale_revenue``, ``dividend_revenue``, ``start_cost_basis``,
 ``value_change_ex_basis``. Those figures are computed in
 ``funds/portfolio/version_figures.py`` and returned by the portfolio
 version serializer. Remaining cost FIFO-replays synced Postgres
-actions. See :doc:`funds` and :doc:`api`.
+actions. An older allocation to a ticker that was later renamed
+follows ``HoldingAccountSymbolRename``. See :doc:`funds` and
+:doc:`api`. Pattern id ``symbol-rename-mapping``.
 
 Performance periods
 -------------------
