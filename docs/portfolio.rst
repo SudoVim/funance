@@ -56,11 +56,25 @@ A fact it does not return is added to the function, with a test.
 is active. ``GET /api/v1/portfolio_versions/`` returns that field. The
 report still returns the facts for an open version.
 
+An active version's current cash and value are live ``current_cash`` and
+``current_value``. A closed version's frozen figures are ``end_cash`` and
+``end_value``. Nested fund and allocation ``position_value`` stays live
+after close. Display ``end_value`` for that closed history. Serializer
+fields are in :doc:`api`.
+
 The report includes cash and value, each fund's shares, version action,
 and ``share_delta`` against the parent fund, allocation actions, and the
 buys, sells, and cash events in the version's dates. Each trade has its
 notional and the funds that allocate that symbol. ``share_delta`` is the
-change in shares from the parent. It is not ``modify_shares``.
+change in shares from the parent. It is not ``modify_shares``. It also
+includes ``sale_revenue``, ``dividend_revenue``, ``start_cost_basis``,
+``current_cost_basis``, ``cost_basis_change``, and
+``value_change_ex_basis``. Those figures are computed in
+``funds/portfolio/version_figures.py`` and returned by the portfolio
+version serializer. Remaining cost FIFO-replays synced Postgres
+actions. An older allocation to a ticker that was later renamed
+follows ``HoldingAccountSymbolRename``. See :doc:`funds` and
+:doc:`api`. Pattern id ``symbol-rename-mapping``.
 
 Performance periods
 -------------------

@@ -67,6 +67,7 @@ class HoldingAccount(models.Model):
 
     cash_amounts: models.QuerySet["HoldingAccountCash"]  # pyright: ignore[reportUninitializedInstanceVariable]
     aliases: models.QuerySet["HoldingAccountAlias"]  # pyright: ignore[reportUninitializedInstanceVariable]
+    symbol_renames: models.QuerySet["HoldingAccountSymbolRename"]  # pyright: ignore[reportUninitializedInstanceVariable]
     documents: models.QuerySet["HoldingAccountDocument"]  # pyright: ignore[reportUninitializedInstanceVariable]
     positions: models.QuerySet["HoldingAccountPosition"]  # pyright: ignore[reportUninitializedInstanceVariable]
 
@@ -113,6 +114,13 @@ class HoldingAccount(models.Model):
         """
         return {a.discoverable: a.alias for a in self.aliases.all()}
 
+    @property
+    def symbol_renames_dict(self) -> dict[str, str]:
+        """
+        Old-to-new ticker symbols recorded from reverse splits and mergers.
+        """
+        return {r.from_symbol: r.to_symbol for r in self.symbol_renames.all()}
+
     @override
     def __str__(self) -> str:
         return "  ".join(
@@ -140,6 +148,30 @@ class HoldingAccountAlias(models.Model):
 
     discoverable = models.CharField(max_length=16)
     alias = models.CharField(max_length=16)
+
+
+class HoldingAccountSymbolRename(models.Model):
+    """
+    A ticker rename observed on this account during parse and sync.
+
+    Reverse splits and merger splits move a live position from
+    ``from_symbol`` to ``to_symbol``. Older portfolio versions can still
+    allocate the old ticker after sync has deleted that position row.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+    holding_account = models.ForeignKey["HoldingAccount"](
+        "HoldingAccount",
+        on_delete=models.CASCADE,
+        related_name="symbol_renames",
+    )
+
+    from_symbol = models.CharField(max_length=16)
+    to_symbol = models.CharField(max_length=16)
+
+    class Meta:
+        unique_together = "holding_account", "from_symbol"
 
 
 class HoldingAccountPosition(models.Model):

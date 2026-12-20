@@ -326,6 +326,42 @@ class PortfolioVersion(models.Model):
         return self.change / self.start_value
 
     @cached_property
+    def sale_revenue(self) -> Decimal:
+        from funds.portfolio.version_figures import sale_revenue
+
+        return sale_revenue(self)
+
+    @cached_property
+    def dividend_revenue(self) -> Decimal:
+        from funds.portfolio.version_figures import dividend_revenue
+
+        return dividend_revenue(self)
+
+    @cached_property
+    def start_cost_basis(self) -> Decimal | None:
+        from funds.portfolio.version_figures import start_cost_basis
+
+        return start_cost_basis(self)
+
+    @cached_property
+    def current_cost_basis(self) -> Decimal:
+        from funds.portfolio.version_figures import current_cost_basis
+
+        return current_cost_basis(self)
+
+    @cached_property
+    def cost_basis_change(self) -> Decimal | None:
+        from funds.portfolio.version_figures import cost_basis_change
+
+        return cost_basis_change(self)
+
+    @cached_property
+    def value_change_ex_basis(self) -> Decimal | None:
+        from funds.portfolio.version_figures import value_change_ex_basis
+
+        return value_change_ex_basis(self)
+
+    @cached_property
     def all_confidence(self) -> list[Decimal]:
         def iterate_confidence():
             for fund_version in self.fund_versions.all():

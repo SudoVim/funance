@@ -26,11 +26,20 @@ class PositionSet(Mapping[str, Position], Pythonable["PositionSetDict"], Copyabl
     """
 
     _positions: dict[str, Position]
+    _renames: dict[str, str]
 
     Pythonic = PositionSetDict
 
     def __init__(self, positions: dict[str, Position] | None = None) -> None:
         self._positions = positions or {}
+        self._renames = {}
+
+    @property
+    def renames(self) -> dict[str, str]:
+        """
+        Old-to-new ticker symbols observed from reverse splits and mergers.
+        """
+        return dict(self._renames)
 
     def add_buy(
         self,
@@ -94,6 +103,7 @@ class PositionSet(Mapping[str, Position], Pythonable["PositionSetDict"], Copyabl
         if from_symbol != to_symbol:
             self._positions[to_symbol] = position
             del self._positions[from_symbol]
+            self._renames[from_symbol] = to_symbol
 
         position.add_split(to_symbol, new_quantity)
 
@@ -119,7 +129,9 @@ class PositionSet(Mapping[str, Position], Pythonable["PositionSetDict"], Copyabl
 
     @override
     def copy(self) -> "PositionSet":
-        return self.__class__({k: p.copy() for k, p in self._positions.items()})
+        copied = self.__class__({k: p.copy() for k, p in self._positions.items()})
+        copied._renames = dict(self._renames)
+        return copied
 
     @override
     def __getitem__(self, key: str) -> Position:

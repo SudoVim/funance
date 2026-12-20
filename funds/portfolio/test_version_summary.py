@@ -3,12 +3,15 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import pytz
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 
 from accounts.models import Account
 from funds.models import Fund, FundVersion, FundVersionAllocation
 from funds.portfolio.models import Portfolio, PortfolioVersion
 from funds.portfolio.portfolio import create_new_versions
+from funds.portfolio.version_figures import current_cost_basis, start_cost_basis
 from funds.portfolio.version_summary import (
     deterministic_version_summary,
     portfolio_version_report,
@@ -16,12 +19,16 @@ from funds.portfolio.version_summary import (
     version_summary_context,
     write_version_summary,
 )
+from holdings.account import cost_basis_as_of, sync_positions
 from holdings.models import (
     HoldingAccount,
     HoldingAccountAction,
+    HoldingAccountDocument,
     HoldingAccountGeneration,
     HoldingAccountPosition,
+    HoldingAccountSale,
 )
+from holdings.positions.position_set import PositionSet
 from tickers.models import Ticker
 
 
@@ -222,6 +229,196 @@ class VersionSummaryTests(TestCase):
             portfolio_version_report(self.version),
             version_summary_context(self.version),
         )
+
+    def test_report_includes_sale_dividend_and_basis_figures(self):
+        self.version.active = False
+        self.version.save(update_fields=["active"])
+        HoldingAccountSale.objects.create(
+            position=self.position,
+            quantity=Decimal("1"),
+            purchase_date=datetime.date(2026, 10, 1),
+            purchase_price=Decimal("1"),
+            sale_date=datetime.date(2026, 11, 20),
+            sale_price=Decimal("13"),
+        )
+        HoldingAccountGeneration.objects.create(
+            position=self.position,
+            date=datetime.date(2026, 11, 26),
+            event=HoldingAccountGeneration.Event.INTEREST,
+            amount=Decimal("0.40"),
+            cost_basis=Decimal("0"),
+        )
+        # Sync rewrites the MSFT buy into post-distribution units: 20 shares
+        # at 5. Remaining cost after the 5-share sale is 75.
+        msft = HoldingAccountPosition.objects.create(
+            holding_account=self.holding_account,
+            ticker_symbol="MSFT",
+            quantity=Decimal("15"),
+            cost_basis=Decimal("75"),
+        )
+        HoldingAccountAction.objects.create(
+            position=msft,
+            purchased_on=datetime.date(2026, 11, 5),
+            action=HoldingAccountAction.Action.BUY,
+            quantity=Decimal("20"),
+            price=Decimal("5"),
+        )
+        HoldingAccountAction.objects.create(
+            position=msft,
+            purchased_on=datetime.date(2026, 11, 18),
+            action=HoldingAccountAction.Action.SELL,
+            quantity=Decimal("5"),
+            price=Decimal("6"),
+        )
+        HoldingAccountDocument.objects.create(
+            holding_account=self.holding_account,
+            document="statement-01312026-positions.csv",
+            document_type=HoldingAccountDocument.DocumentType.STATEMENT,
+        )
+        report = portfolio_version_report(self.version)
+        self.assertFalse(report["active"])
+        self.assertEqual(Decimal("13"), Decimal(report["sale_revenue"]))
+        self.assertEqual(Decimal("1.25"), Decimal(report["dividend_revenue"]))
+        self.assertEqual(Decimal("99"), Decimal(report["start_cost_basis"]))
+        self.assertEqual(Decimal("198"), Decimal(report["current_cost_basis"]))
+        self.assertEqual(Decimal("99"), Decimal(report["cost_basis_change"]))
+        self.assertEqual(Decimal("-49"), Decimal(report["value_change_ex_basis"]))
+        self.assertEqual(
+            Decimal("99"),
+            cost_basis_as_of(
+                self.holding_account,
+                datetime.date(2026, 10, 31),
+                symbols=["AAPL", "MSFT", "WM"],
+            ),
+        )
+        self.assertEqual(
+            Decimal("198"),
+            cost_basis_as_of(
+                self.holding_account,
+                datetime.date(2026, 12, 1),
+                symbols=["AAPL", "MSFT", "WM"],
+            ),
+        )
+
+    def test_open_version_cost_basis_matches_ticker_symbol(self):
+        self.version.ended_at = None
+        self.version.save(update_fields=["ended_at"])
+        self.assertIsNone(self.position.ticker)
+        report = portfolio_version_report(self.version)
+        self.assertTrue(report["active"])
+        self.assertEqual(Decimal("99"), Decimal(report["start_cost_basis"]))
+        self.assertEqual(Decimal("123"), Decimal(report["current_cost_basis"]))
+        self.version.active = False
+        self.version.ended_at = pytz.utc.localize(
+            datetime.datetime(2026, 12, 1, 12, 0, 0)
+        )
+        self.version.save(update_fields=["active", "ended_at"])
+        self.assertEqual(
+            start_cost_basis(self.version),
+            Decimal("99.00000000"),
+        )
+        self.assertEqual(
+            current_cost_basis(self.version),
+            Decimal("123.00000000"),
+        )
+
+    def test_statement_opening_buy_counts_before_statement_date(self):
+        statement_position = HoldingAccountPosition.objects.create(
+            holding_account=self.holding_account,
+            ticker_symbol="WM",
+            quantity=Decimal("4"),
+            cost_basis=Decimal("80"),
+        )
+        HoldingAccountAction.objects.create(
+            position=statement_position,
+            purchased_on=datetime.date(2026, 11, 30),
+            action=HoldingAccountAction.Action.BUY,
+            quantity=Decimal("4"),
+            price=Decimal("20"),
+        )
+        HoldingAccountDocument.objects.create(
+            holding_account=self.holding_account,
+            document="statement-11302026-positions.csv",
+            document_type=HoldingAccountDocument.DocumentType.STATEMENT,
+        )
+        self.version.active = False
+        self.version.save(update_fields=["active"])
+        report = portfolio_version_report(self.version)
+        self.assertEqual(Decimal("179"), Decimal(report["start_cost_basis"]))
+        self.assertEqual(
+            Decimal("179"),
+            cost_basis_as_of(
+                self.holding_account,
+                datetime.date(2026, 10, 31),
+                symbols=["AAPL", "MSFT", "WM"],
+            ),
+        )
+
+    def test_renamed_allocation_resolves_old_symbol_without_double_count(self):
+        Ticker.objects.create(symbol="OLD", current_price=Decimal("40"))
+        Ticker.objects.create(symbol="NEW", current_price=Decimal("40"))
+        positions = PositionSet()
+        _ = positions.add_buy(
+            "OLD",
+            datetime.date(2026, 4, 1),
+            Decimal("10"),
+            Decimal("20"),
+        )
+        sync_positions(self.holding_account, positions)
+        positions.add_split("OLD", "NEW", Decimal("5"))
+        sync_positions(self.holding_account, positions)
+
+        self.parent_fund_version.allocations.all().delete()
+        FundVersionAllocation.objects.create(
+            version=self.parent_fund_version,
+            ticker_id="OLD",
+            version_action=FundVersionAllocation.VersionAction.FLOAT,
+            shares=80,
+        )
+        self.parent_version.active = False
+        self.parent_version.save(update_fields=["active"])
+
+        self.assertEqual(
+            Decimal("200.00000000"),
+            start_cost_basis(self.parent_version),
+        )
+        self.assertEqual(
+            Decimal("200.00000000"),
+            current_cost_basis(self.parent_version),
+        )
+        self.assertEqual(
+            Decimal("200"),
+            cost_basis_as_of(
+                self.holding_account,
+                datetime.date(2026, 9, 30),
+                symbols=["OLD"],
+            ),
+        )
+
+        FundVersionAllocation.objects.create(
+            version=self.parent_fund_version,
+            ticker_id="NEW",
+            version_action=FundVersionAllocation.VersionAction.FLOAT,
+            shares=20,
+        )
+        self.assertEqual(
+            Decimal("200.00000000"),
+            start_cost_basis(self.parent_version),
+        )
+        self.assertEqual(
+            Decimal("200.00000000"),
+            current_cost_basis(self.parent_version),
+        )
+
+    def test_version_list_cost_basis_queries_stay_bounded(self):
+        self.version.active = False
+        self.version.save(update_fields=["active"])
+        versions = [self.parent_version, self.version]
+        with CaptureQueriesContext(connection) as captured:
+            for version in versions:
+                _ = start_cost_basis(version)
+                _ = current_cost_basis(version)
+        self.assertLessEqual(len(captured), 12)
 
     def test_open_version_includes_actions_after_the_start_date(self):
         self.version.ended_at = None

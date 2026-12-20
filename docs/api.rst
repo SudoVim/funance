@@ -25,9 +25,12 @@ Accounts, in ``accounts/api.py``:
 Funds, from ``funds/api.py``:
 
 * ``funds`` — list, retrieve, create, update.
-* ``fund_versions`` — list, retrieve, update. Detail ``POST`` actions:
-  ``apply_portfolio_share_action``, ``apply_version_actions``,
+* ``fund_versions`` — list, retrieve, update. Filter with
+  ``portfolio_version``, ``fund``, or ``active``. Detail ``POST``
+  actions: ``apply_portfolio_share_action``, ``apply_version_actions``,
   ``allocate_from_positions``, ``reset_portfolio_to_value``.
+  ``FundVersionSerializer`` includes ``confidence_percentage`` and
+  nested allocations with ``version_action`` and ``modify_shares``.
 * ``fund_version_allocations`` — list, retrieve, update.
 * ``portfolios`` — list and retrieve. Detail ``POST``:
   ``update_tickers``, ``sync_performance``, ``create_new_versions``.
@@ -37,6 +40,39 @@ Funds, from ``funds/api.py``:
   ``funds/{fund_id}/tickers/{symbol}/available_interest``.
 * ``portfolio_versions``, ``portfolio_weeks``, ``portfolio_months``,
   ``portfolio_quarters`` — list and retrieve.
+  ``PortfolioVersionSerializer`` nests ``fund_versions`` through
+  ``PortfolioFundVersionSerializer``. Those nested funds include
+  shares, fund ``version_action``, start/end/position value, budget,
+  and allocation value snapshots. They omit ``confidence_percentage``.
+  Nested allocations are ``PortfolioAllocationValueSerializer``:
+  ``ticker_symbol``, ``start_value``, ``end_value``,
+  ``position_value``, and ``cost_basis``. They omit allocation
+  ``version_action`` and ``modify_shares``. A client that needs
+  those fields lists ``GET /api/v1/fund_versions/?portfolio_version=``.
+  ``position_value`` on a fund or allocation is live holdings, even
+  after the portfolio version has closed. A closed version's frozen
+  fund value is ``end_value``. The same payload includes
+  ``sale_revenue``, ``dividend_revenue``, ``start_cost_basis``,
+  ``current_cost_basis``, ``cost_basis_change``, and
+  ``value_change_ex_basis``. Those come from
+  ``funds/portfolio/version_figures.py``. Sale revenue is
+  account-wide closed-sale proceeds in the version window. Dividend
+  revenue is account-wide dividend generations in that window. Cost
+  basis is remaining purchase cost of this version's allocated
+  tickers, matched by ``ticker_symbol``. An older allocation to a
+  ticker that a reverse split or merger renamed is resolved through
+  ``HoldingAccountSymbolRename``. Start cost is the day
+  before ``started_at``. A closed version's current cost is through
+  ``ended_at``. An open version uses the stored book. Both ends
+  FIFO-replay synced Postgres actions, the same dollars as
+  ``holdings.account.cost_basis_as_of``. They do not open uploaded
+  statement or activity files. A statement filename that does not
+  match ``statement-MMDDYYYY-...`` does not 500 this payload. Listing
+  several versions loads one cost book per portfolio. Cost basis
+  change is current cost minus start cost. Value change separate from
+  cost basis is market-value change minus that cost-basis change.
+  Rollover-day boundaries and the rest of the assumptions are on
+  :doc:`funds`. Pattern id ``symbol-rename-mapping``.
 
 Holdings, from ``holdings/api.py``:
 
@@ -49,8 +85,10 @@ Holdings, from ``holdings/api.py``:
   rows with ``quantity`` greater than zero. ``cost_basis`` is the value
   ``sync_positions`` stored on the position. As-of remaining cost is
   ``holdings.account.cost_basis_as_of``, which FIFO-replays stored
-  actions. Serializers and views read Postgres. They do not reopen
-  uploaded statement or activity files on the request.
+  actions and resolves a renamed ticker through
+  ``HoldingAccountSymbolRename``. Serializers and views read Postgres.
+  They do not reopen uploaded statement or activity files on the
+  request.
 
 Serializers are not a complete view of the models.
 ``FundSerializer`` includes ``portfolio_shares``, ``position_value``,

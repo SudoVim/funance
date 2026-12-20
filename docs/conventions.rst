@@ -7,7 +7,9 @@ already uses them.
 Where a click runs
 ------------------
 
-Django admin at ``/admin`` (no trailing slash) is the operational UI.
+Django admin at ``/admin`` (no trailing slash) is the operational UI
+for apply buttons and allocation edits. The React app in
+``~/projects/funance-ui`` is the other client of this API.
 Admin classes subclass ``django_helpers.admin.DHModelAdmin``. A button is
 a name in ``change_actions`` and a method of that name on the admin class.
 The method loads the object and calls a module-level function.

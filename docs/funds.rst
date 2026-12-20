@@ -59,9 +59,23 @@ is ``FLOAT``, ``HOLD``, ``ADD``, ``HOLD_AND_ADD``, ``REMOVE``, or
 ``apply_version_actions`` then applies each allocation.
 ``FundVersionAllocation.VersionAction`` is ``FLOAT``, ``HOLD``,
 ``SELL_REALLOCATE_SHARES``, ``SELL_REMOVE_SHARES``, or ``BUY``.
+Those names are not the fund names ``HOLD_AND_ADD`` and
+``HOLD_AND_REMOVE``. Fund ``modify_shares`` counts portfolio
+allocation units. Allocation ``modify_shares`` counts brokerage
+shares.
+
 Its first loop also changes ``portfolio_shares`` for
-``SELL_REMOVE_SHARES`` and ``BUY``. Pattern id
+``SELL_REMOVE_SHARES`` and ``BUY``, including when the fund action
+is ``HOLD``. ``SELL_REALLOCATE_SHARES`` is the planned sale that
+keeps the proceeds in the fund. Apply rewrites that allocation's
+``shares`` and does not change ``portfolio_shares``. Apply does
+not place the brokerage order. Pattern id
 ``sell-remove-changes-portfolio-shares``. See :doc:`sale-review`.
+
+The React version page reads a fund ``HOLD`` plus a position
+``BUY`` or ``SELL_REMOVE_SHARES`` as a remaining portfolio-share
+change. That page is in ``~/projects/funance-ui``. The living note
+is ``docs/portfolio-version-view.md`` in that repo.
 
 Call sites:
 
@@ -80,3 +94,103 @@ version. See :doc:`portfolio`.
 Prefetch classes are ``FundPrefetch``, ``FundVersionPrefetch``, and
 ``FuncVersionAllocationPrefetch``. The last name is the misspelling
 described in :doc:`conventions`.
+
+Portfolio version figures
+-------------------------
+
+``funds/portfolio/version_figures.py`` computes
+``sale_revenue``, ``dividend_revenue``, ``start_cost_basis``,
+``current_cost_basis``, ``cost_basis_change``, and
+``value_change_ex_basis`` for one ``PortfolioVersion``. The portfolio
+version serializer and ``portfolio_version_report`` return those
+fields. Pattern id ``version-cost-basis-as-of``. Challenge the claims
+below if the product meaning changes.
+
+Purpose
+^^^^^^^
+
+These figures describe cash that left or arrived during the version,
+and how remaining purchase cost of the version's allocated tickers
+moved, so a reader can separate market-value change from money put in
+or taken out.
+
+* ``sale_revenue`` is closed-sale proceeds: ``quantity * sale_price``
+  of ``HoldingAccountSale`` rows in the version window.
+* ``dividend_revenue`` is ``HoldingAccountGeneration`` amounts whose
+  event is ``dividend`` in that window. Interest, cap gains, fees, and
+  the other generation events are not this figure.
+* ``start_cost_basis`` is remaining FIFO purchase cost of the
+  version's allocated tickers on the day before ``started_at``.
+* ``current_cost_basis`` is that same remaining cost at the version's
+  current end.
+* ``cost_basis_change`` is ``current_cost_basis`` minus
+  ``start_cost_basis``.
+* ``value_change_ex_basis`` is market-value change
+  (``current_value - start_value``) minus ``cost_basis_change``.
+
+Assumptions
+^^^^^^^^^^^
+
+Scope:
+
+* Sale revenue and dividend revenue are account-wide. They sum every
+  matching sale or dividend on the portfolio's holding accounts in
+  the window, including tickers that this version does not allocate.
+* Cost basis is limited to tickers allocated on this version's fund
+  versions. A ticker held in the account and not allocated is left
+  out. If two funds allocate the same ticker, that ticker's remaining
+  cost is counted once for each of those funds, matching
+  ``FundVersion.cost_basis``.
+* Positions are matched by ``HoldingAccountPosition.ticker_symbol``
+  and the allocation ticker. A row whose ``ticker`` foreign key is
+  still null still counts. Live ``FundVersion.cost_basis`` skips that
+  row. Open-version ``current_cost_basis`` uses the same
+  ``ticker_symbol`` match as ``start_cost_basis``.
+* An older version can still allocate a ticker that a later reverse
+  split or merger renamed. Cost then follows
+  ``HoldingAccountSymbolRename`` to the live position. A chain such
+  as ``A`` to ``B`` to ``C`` is followed, and a cycle stops. If the
+  version allocates both the old and new ticker, the live position is
+  counted once. Pattern id ``symbol-rename-mapping``.
+
+Rollover-day boundaries:
+
+* The version window is inclusive of the ``started_at`` date and the
+  ``ended_at`` date.
+* ``create_new_versions`` writes one timestamp onto the previous
+  version's ``ended_at`` and the new version's ``started_at``. A sale
+  or dividend on that calendar day is inside both versions' windows.
+* ``start_cost_basis`` uses the day before ``started_at``, so trades
+  on the start day are not in start cost. A closed version's
+  ``current_cost_basis`` includes trades on the ``ended_at`` day.
+  The previous version's end cost and the next version's start cost
+  can therefore differ by start-day trades.
+* An open version (``active=True``) uses the stored book for
+  ``current_cost_basis``, including actions after ``started_at``. A
+  closed version (``active=False``) uses ``ended_at``.
+
+Postgres rows:
+
+* Remaining cost FIFO-replays synced ``HoldingAccountAction`` rows.
+  It is the same dollars as ``holdings.account.cost_basis_as_of`` for
+  those allocated symbols. Serializers and views do not open
+  ``HoldingAccountDocument`` files on the request.
+* Those figures can trust Postgres only after
+  ``parse_and_sync_positions`` has written the latest documents.
+  After a split or distribution, stored quantities are current-unit
+  quantities. Remaining dollar cost is what a split leaves unchanged.
+  After a rename, that same one-time ``parse_positions`` resync also
+  writes the ``HoldingAccountSymbolRename`` rows those older
+  allocations need.
+* ``GET /api/v1/portfolio_versions`` loads one cost book per
+  portfolio for the page, so listing several versions does not
+  rebuild that book per row.
+* A statement filename that does not match
+  ``statement-MMDDYYYY-...`` does not 500 the portfolio version
+  payload. As-of cost still FIFO-replays stored actions.
+* A statement opening buy is dated on the statement day and stands
+  for shares already held then. An as-of date before the statement
+  still includes those opening buys.
+* ``start_cost_basis`` is null when ``started_at`` is null.
+  ``cost_basis_change`` and ``value_change_ex_basis`` are null when
+  start cost or ``start_value`` is missing.

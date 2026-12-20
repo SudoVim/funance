@@ -2,7 +2,10 @@ import datetime
 from decimal import Decimal
 from unittest.mock import patch
 
+import pytz
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from knox.models import AuthToken
 from rest_framework.test import APIRequestFactory, force_authenticate
 
@@ -16,7 +19,13 @@ from funds.api import (
 )
 from funds.models import Fund, FundVersion, FundVersionAllocation
 from funds.portfolio.models import Portfolio, PortfolioVersion, PortfolioWeek
-from holdings.models import HoldingAccount, HoldingAccountCash
+from holdings.models import (
+    HoldingAccount,
+    HoldingAccountAction,
+    HoldingAccountCash,
+    HoldingAccountDocument,
+    HoldingAccountPosition,
+)
 from tickers.models import Ticker
 
 
@@ -195,6 +204,10 @@ class PortfolioAPITests(PortfolioWorkflowTestCase):
         )
         self.assertEqual("500.00000000", response.data["results"][0]["start_value"])
         self.assertIn("version_summary", response.data["results"][0])
+        self.assertIn("sale_revenue", response.data["results"][0])
+        self.assertIn("dividend_revenue", response.data["results"][0])
+        self.assertIn("cost_basis_change", response.data["results"][0])
+        self.assertIn("value_change_ex_basis", response.data["results"][0])
 
         request = self.factory.get(
             "/api/v1/portfolio_weeks",
@@ -215,6 +228,76 @@ class PortfolioAPITests(PortfolioWorkflowTestCase):
         response = PortfolioVersionViewSet.as_view({"get": "list"})(request)
         self.assertEqual(400, response.status_code)
         self.assertIn("active", response.data)
+
+    def test_malformed_statement_filename_does_not_500(self):
+        HoldingAccountDocument.objects.create(
+            holding_account=self.holding_account,
+            document="statement.csv",
+            document_type=HoldingAccountDocument.DocumentType.STATEMENT,
+        )
+        request = self.factory.get(
+            "/api/v1/portfolio_versions",
+            {"portfolio": str(self.portfolio.pk)},
+        )
+        self.authenticate(request)
+        response = PortfolioVersionViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(1, response.data["count"])
+
+    def test_version_list_query_count_stays_bounded(self):
+        started = pytz.utc.localize(datetime.datetime(2026, 10, 1, 12, 0, 0))
+        ended = pytz.utc.localize(datetime.datetime(2026, 11, 1, 12, 0, 0))
+        self.previous_version.started_at = started
+        self.previous_version.save(update_fields=["started_at"])
+        older = PortfolioVersion.objects.create(
+            portfolio=self.portfolio,
+            active=False,
+            started_at=started,
+            ended_at=ended,
+            shares=10000,
+            start_cash=Decimal("80"),
+            start_value=Decimal("400"),
+            end_cash=Decimal("100"),
+            end_value=Decimal("500"),
+        )
+        older_fund = FundVersion.objects.create(
+            fund=self.fund,
+            portfolio_version=older,
+            portfolio_shares=900,
+            shares=1000,
+            start_value=Decimal("400"),
+            end_value=Decimal("500"),
+        )
+        FundVersionAllocation.objects.create(
+            version=older_fund,
+            ticker=self.ticker,
+            shares=80,
+        )
+        position = HoldingAccountPosition.objects.create(
+            holding_account=self.holding_account,
+            ticker_symbol="AAPL",
+            quantity=Decimal("10"),
+            cost_basis=Decimal("100"),
+        )
+        for day in range(1, 8):
+            HoldingAccountAction.objects.create(
+                position=position,
+                purchased_on=datetime.date(2026, 10, day),
+                action=HoldingAccountAction.Action.BUY,
+                quantity=Decimal("1"),
+                price=Decimal("10"),
+            )
+
+        request = self.factory.get(
+            "/api/v1/portfolio_versions",
+            {"portfolio": str(self.portfolio.pk)},
+        )
+        self.authenticate(request)
+        with CaptureQueriesContext(connection) as captured:
+            response = PortfolioVersionViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(2, response.data["count"])
+        self.assertLessEqual(len(captured), 35)
 
 
 class FundVersionAPITests(PortfolioWorkflowTestCase):

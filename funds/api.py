@@ -26,6 +26,7 @@ from funds.portfolio.models import (
 )
 from funds.portfolio.performance import sync_performance
 from funds.portfolio.portfolio import create_new_versions, update_tickers
+from funds.portfolio.version_figures import attach_cost_books
 from funds.version_actions import (
     apply_portfolio_share_action,
     apply_version_actions,
@@ -339,6 +340,27 @@ class PortfolioVersionViewSet(
         )
         queryset = filter_uuid(queryset, self.request, "portfolio")
         return filter_bool(queryset, self.request, "active")
+
+    @override
+    def list(self, request: Request, *args: object, **kwargs: object) -> Response:
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            attach_cost_books(page)
+            serializer = self.get_serializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        versions = list(queryset)
+        attach_cost_books(versions)
+        serializer = self.get_serializer(versions, many=True)
+        return Response(serializer.data)
+
+    @override
+    def retrieve(self, request: Request, *args: object, **kwargs: object) -> Response:
+        instance = self.get_object()
+        attach_cost_books([instance])
+        serializer = self.get_serializer(instance)
+        return Response(serializer.data)
 
 
 class PortfolioWeekViewSet(
