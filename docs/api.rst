@@ -25,9 +25,12 @@ Accounts, in ``accounts/api.py``:
 Funds, from ``funds/api.py``:
 
 * ``funds`` — list, retrieve, create, update.
-* ``fund_versions`` — list, retrieve, update. Detail ``POST`` actions:
-  ``apply_portfolio_share_action``, ``apply_version_actions``,
+* ``fund_versions`` — list, retrieve, update. Filter with
+  ``portfolio_version``, ``fund``, or ``active``. Detail ``POST``
+  actions: ``apply_portfolio_share_action``, ``apply_version_actions``,
   ``allocate_from_positions``, ``reset_portfolio_to_value``.
+  ``FundVersionSerializer`` includes ``confidence_percentage`` and
+  nested allocations with ``version_action`` and ``modify_shares``.
 * ``fund_version_allocations`` — list, retrieve, update.
 * ``portfolios`` — list and retrieve. Detail ``POST``:
   ``update_tickers``, ``sync_performance``, ``create_new_versions``.
@@ -37,6 +40,28 @@ Funds, from ``funds/api.py``:
   ``funds/{fund_id}/tickers/{symbol}/available_interest``.
 * ``portfolio_versions``, ``portfolio_weeks``, ``portfolio_months``,
   ``portfolio_quarters`` — list and retrieve.
+  ``PortfolioVersionSerializer`` nests ``fund_versions`` through
+  ``PortfolioFundVersionSerializer``. Those nested funds include
+  shares, fund ``version_action``, start/end/position value, budget,
+  and allocation value snapshots. They omit ``confidence_percentage``.
+  Nested allocations are ``PortfolioAllocationValueSerializer``:
+  ``ticker_symbol``, ``start_value``, ``end_value``,
+  ``position_value``, and ``cost_basis``. They omit allocation
+  ``version_action`` and ``modify_shares``. A client that needs
+  those fields lists ``GET /api/v1/fund_versions/?portfolio_version=``.
+  ``position_value`` on a fund or allocation is live holdings, even
+  after the portfolio version has closed. A closed version's frozen
+  fund value is ``end_value``. The same payload includes
+  ``sale_revenue``, ``dividend_revenue``, ``start_cost_basis``,
+  ``current_cost_basis``, ``cost_basis_change``, and
+  ``value_change_ex_basis``. Those come from
+  ``funds/portfolio/version_figures.py``. Sale revenue is closed-sale
+  proceeds in the version window. Dividend revenue is dividend
+  generations in that window. Cost basis change is remaining purchase
+  cost at the end minus remaining purchase cost before the start day.
+  A closed version reconstructs both ends from trades. An open version
+  uses live position cost for the current end. Value change separate
+  from cost basis is market-value change minus that cost-basis change.
 
 Holdings, from ``holdings/api.py``:
 

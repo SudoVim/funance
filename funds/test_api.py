@@ -195,6 +195,10 @@ class PortfolioAPITests(PortfolioWorkflowTestCase):
         )
         self.assertEqual("500.00000000", response.data["results"][0]["start_value"])
         self.assertIn("version_summary", response.data["results"][0])
+        self.assertIn("sale_revenue", response.data["results"][0])
+        self.assertIn("dividend_revenue", response.data["results"][0])
+        self.assertIn("cost_basis_change", response.data["results"][0])
+        self.assertIn("value_change_ex_basis", response.data["results"][0])
 
         request = self.factory.get(
             "/api/v1/portfolio_weeks",

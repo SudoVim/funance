@@ -59,9 +59,23 @@ is ``FLOAT``, ``HOLD``, ``ADD``, ``HOLD_AND_ADD``, ``REMOVE``, or
 ``apply_version_actions`` then applies each allocation.
 ``FundVersionAllocation.VersionAction`` is ``FLOAT``, ``HOLD``,
 ``SELL_REALLOCATE_SHARES``, ``SELL_REMOVE_SHARES``, or ``BUY``.
+Those names are not the fund names ``HOLD_AND_ADD`` and
+``HOLD_AND_REMOVE``. Fund ``modify_shares`` counts portfolio
+allocation units. Allocation ``modify_shares`` counts brokerage
+shares.
+
 Its first loop also changes ``portfolio_shares`` for
-``SELL_REMOVE_SHARES`` and ``BUY``. Pattern id
+``SELL_REMOVE_SHARES`` and ``BUY``, including when the fund action
+is ``HOLD``. ``SELL_REALLOCATE_SHARES`` is the planned sale that
+keeps the proceeds in the fund. Apply rewrites that allocation's
+``shares`` and does not change ``portfolio_shares``. Apply does
+not place the brokerage order. Pattern id
 ``sell-remove-changes-portfolio-shares``. See :doc:`sale-review`.
+
+The React version page reads a fund ``HOLD`` plus a position
+``BUY`` or ``SELL_REMOVE_SHARES`` as a remaining portfolio-share
+change. That page is in ``~/projects/funance-ui``. The living note
+is ``docs/portfolio-version-view.md`` in that repo.
 
 Call sites:
 

@@ -21,6 +21,7 @@ from holdings.models import (
     HoldingAccountAction,
     HoldingAccountGeneration,
     HoldingAccountPosition,
+    HoldingAccountSale,
 )
 from tickers.models import Ticker
 
@@ -222,6 +223,30 @@ class VersionSummaryTests(TestCase):
             portfolio_version_report(self.version),
             version_summary_context(self.version),
         )
+
+    def test_report_includes_sale_dividend_and_basis_figures(self):
+        HoldingAccountSale.objects.create(
+            position=self.position,
+            quantity=Decimal("1"),
+            purchase_date=datetime.date(2026, 10, 1),
+            purchase_price=Decimal("1"),
+            sale_date=datetime.date(2026, 11, 20),
+            sale_price=Decimal("13"),
+        )
+        HoldingAccountGeneration.objects.create(
+            position=self.position,
+            date=datetime.date(2026, 11, 26),
+            event=HoldingAccountGeneration.Event.INTEREST,
+            amount=Decimal("0.40"),
+            cost_basis=Decimal("0"),
+        )
+        report = portfolio_version_report(self.version)
+        self.assertEqual(Decimal("13"), Decimal(report["sale_revenue"]))
+        self.assertEqual(Decimal("1.25"), Decimal(report["dividend_revenue"]))
+        self.assertEqual(Decimal("99"), Decimal(report["start_cost_basis"]))
+        self.assertIsNotNone(report["current_cost_basis"])
+        self.assertIsNotNone(report["cost_basis_change"])
+        self.assertIsNotNone(report["value_change_ex_basis"])
 
     def test_open_version_includes_actions_after_the_start_date(self):
         self.version.ended_at = None

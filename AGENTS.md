@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Funance tracks brokerage purchases over time and turns them into fund and portfolio performance. This repo is the Django backend. The working UI is Django admin. A separate frontend is not in this tree (CORS allows `localhost:3000`, `3001`, and `5173`).
+Funance tracks brokerage purchases over time and turns them into fund and portfolio performance. This repo is the Django backend. Django admin is still the operational UI for apply buttons and allocation edits. The React app is the sibling repo `SudoVim/funance-ui` at `~/projects/funance-ui`. Local CORS allows `localhost:3000`, `3001`, and `5173`, and any `http://localhost:<port>` or `http://127.0.0.1:<port>` origin. On that machine the UI is served at `http://127.0.0.1:5174`.
 
 ## Layout
 
@@ -42,13 +42,13 @@ Fund and portfolio **shares** are allocation units (fund version default 1000, p
 
 Confidence is live. Allocations carry weekly, monthly, and quarterly confidence. Those roll up to suggested portfolio-share changes (`confidence_shift_percentage`, `funds/confidence.py`). Do not confuse this with interest.
 
-Version actions (`funds/version_actions.py`): a fund version can `ADD` or `REMOVE` portfolio shares. An allocation can `FLOAT`, `HOLD`, `SELL_REALLOCATE_SHARES`, `SELL_REMOVE_SHARES`, or `BUY`.
+Version actions (`funds/version_actions.py`) use two vocabularies. A fund version is `FLOAT`, `HOLD`, `ADD`, `HOLD_AND_ADD`, `REMOVE`, or `HOLD_AND_REMOVE`. `FLOAT` writes nothing. `HOLD` and the `HOLD_AND_*` cases call `reset_portfolio_to_value` first; `HOLD` then adds 0, so leftover fund `modify_shares` does not add or remove shares after that reset. An allocation is `FLOAT`, `HOLD`, `SELL_REALLOCATE_SHARES`, `SELL_REMOVE_SHARES`, or `BUY`. Allocation names are not `HOLD_AND_ADD` or `HOLD_AND_REMOVE`. Apply does not place the brokerage order. `BUY` and `SELL_REMOVE_SHARES` also change the fund's `portfolio_shares`, including when the fund action is `HOLD`. `SELL_REALLOCATE_SHARES` does not. Fund `modify_shares` counts portfolio allocation units. Allocation `modify_shares` counts brokerage shares. See `docs/funds.rst` and pattern `sell-remove-changes-portfolio-shares`.
 
 Performance sync (`funds/portfolio/performance.py`) writes week, month, and quarter rows (`PortfolioWeek`, `PortfolioMonth`, `PortfolioQuarter`) with profit, generation profit, and net cost basis from holding-account activity. It also writes `sale_interest`; see below. Admin and API `sync_performance` enqueue all three.
 
 ## Where behavior is triggered
 
-Django admin (`/admin`, no trailing slash in the URLconf) is the operational UI. Admins subclass `django_helpers.admin.DHModelAdmin`. List columns like `position_value|dollars` are django-helpers formatters, not model fields. Change actions call module-level functions:
+Django admin (`/admin`, no trailing slash in the URLconf) is the operational UI for apply buttons and allocation edits. The React client is `~/projects/funance-ui`. Admins subclass `django_helpers.admin.DHModelAdmin`. List columns like `position_value|dollars` are django-helpers formatters, not model fields. Change actions call module-level functions:
 
 - Holding account: `reset_positions` (delete parsed rows), `parse_positions` (enqueue sync), `update_tickers`
 - Ticker: `query_latest` (RQ jobs `query_info` / `query_daily`, then `update_price`)

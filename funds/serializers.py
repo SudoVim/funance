@@ -327,6 +327,12 @@ class PortfolioVersionSerializer(serializers.ModelSerializer):
         decimal_places=8,
         read_only=True,
     )
+    sale_revenue = safe_decimal()
+    dividend_revenue = safe_decimal()
+    start_cost_basis = safe_decimal()
+    current_cost_basis = safe_decimal()
+    cost_basis_change = safe_decimal()
+    value_change_ex_basis = safe_decimal()
     fund_versions = PortfolioFundVersionSerializer(many=True, read_only=True)
 
     class Meta:
@@ -348,6 +354,12 @@ class PortfolioVersionSerializer(serializers.ModelSerializer):
             "current_value",
             "change",
             "change_percent",
+            "sale_revenue",
+            "dividend_revenue",
+            "start_cost_basis",
+            "current_cost_basis",
+            "cost_basis_change",
+            "value_change_ex_basis",
             "version_summary",
             "fund_versions",
             "created_at",

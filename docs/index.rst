@@ -37,6 +37,7 @@ What to open
 * **In-memory buy, sale, and cashflow math.** ``holdings/positions/``.
 * **Fund versions, confidence, or share actions.** ``funds/funds.py``,
   ``funds/confidence.py``, ``funds/version_actions.py``, and :doc:`funds`.
+  Fund actions and allocation actions are different lists.
 * **A new portfolio version.** ``funds/portfolio/portfolio.py``
   ``create_new_versions``.
 * **Week, month, or quarter performance.** ``funds/portfolio/performance.py``
