@@ -3,6 +3,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.test import TestCase
+from django.urls import resolve
 from knox.models import AuthToken
 from rest_framework.test import APIRequestFactory, force_authenticate
 
@@ -70,7 +71,7 @@ class TickerCandlesAPITests(TestCase):
         self.assertEqual(400, response.status_code)
         self.assertIn("limit", response.data)
 
-    def test_store_error_is_404(self):
+    def test_store_error_is_503(self):
         request = self.factory.get("/api/v1/tickers/AAPL/candles/")
         self.authenticate(request)
         with patch(
@@ -78,8 +79,29 @@ class TickerCandlesAPITests(TestCase):
             side_effect=RuntimeError("elastic down"),
         ):
             response = TickerViewSet.as_view({"get": "candles"})(request, symbol="AAPL")
-        self.assertEqual(404, response.status_code)
+        self.assertEqual(503, response.status_code)
         self.assertEqual("Daily bars are unavailable.", response.data["detail"])
+
+    def test_dotted_symbol_matches_the_candles_route(self):
+        match = resolve("/api/v1/tickers/BRK.B/candles/")
+        self.assertEqual("BRK.B", match.kwargs["symbol"])
+        Ticker.objects.create(symbol="BRK.B", current_price=Decimal("10"))
+        request = self.factory.get("/api/v1/tickers/BRK.B/candles/")
+        self.authenticate(request)
+        with patch("tickers.candles.load_daily_bars", return_value=[]):
+            response = TickerViewSet.as_view({"get": "candles"})(
+                request, symbol="BRK.B"
+            )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual("BRK.B", response.data["symbol"])
+
+    def test_lowercase_symbol_finds_the_stored_ticker(self):
+        request = self.factory.get("/api/v1/tickers/aapl/candles/")
+        self.authenticate(request)
+        with patch("tickers.candles.load_daily_bars", return_value=[]):
+            response = TickerViewSet.as_view({"get": "candles"})(request, symbol="aapl")
+        self.assertEqual(200, response.status_code)
+        self.assertEqual("AAPL", response.data["symbol"])
 
     def test_candles_return_bars_and_break_readings(self):
         bars = [

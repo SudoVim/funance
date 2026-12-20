@@ -525,3 +525,36 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
         self.assertFalse(
             any("holding_account" in query["sql"].lower() for query in captured)
         )
+
+        request = self.factory.get(
+            "/api/v1/fund_version_allocations",
+            {"fund": str(self.fund.pk), "ticker": "aapl"},
+        )
+        self.authenticate(request)
+        response = FundVersionAllocationViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(2, response.data["count"])
+        self.assertEqual("AAPL", response.data["results"][0]["ticker"])
+
+    def test_confidence_history_hides_another_users_fund(self):
+        other_portfolio = Portfolio.objects.create(owner=self.other, name="Hidden")
+        other_fund = Fund.objects.create(
+            owner=self.other,
+            portfolio=other_portfolio,
+            name="Hidden",
+        )
+        other_version = FundVersion.objects.create(fund=other_fund, active=True)
+        FundVersionAllocation.objects.create(
+            version=other_version,
+            ticker=self.ticker,
+            weekly_confidence=1,
+        )
+        request = self.factory.get(
+            "/api/v1/fund_version_allocations",
+            {"fund": str(other_fund.pk)},
+        )
+        self.authenticate(request)
+        response = FundVersionAllocationViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(0, response.data["count"])
+        self.assertEqual([], response.data["results"])

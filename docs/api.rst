@@ -104,10 +104,12 @@ Tickers, from ``tickers/api.py``:
   ``break_levels`` are the last finished bar's ``high`` and ``low``.
   ``break_probabilities`` are ``upside``, ``downside``, ``inside``,
   ``sample_count``, and ``available``, taken from
-  ``tickers.break_note.range_reading``. Unknown symbols are 404.
-  Invalid ``period`` or ``limit`` is 400. A ticker with no stored
-  daily bars returns 200 with empty ``bars`` and unavailable
-  probabilities. An Elasticsearch read failure is 404.
+  ``tickers.break_note.range_reading``. The ``{symbol}`` path accepts
+  dotted tickers such as ``BRK.B``, and lookup is case-insensitive.
+  Unknown symbols are 404. Invalid ``period`` or ``limit`` is 400. A
+  ticker with no stored daily bars returns 200 with empty ``bars``
+  and unavailable probabilities. An Elasticsearch read failure is
+  503.
 
 Holdings, from ``holdings/api.py``:
 
@@ -173,8 +175,12 @@ probability count.
   the setup has not been seen. The admin Monday note hides quarterly
   rates; this read path does not, so the UI can show the count.
 * Missing Elasticsearch bars are an empty chart, not a missing
-  ticker. An unknown symbol is 404. A store error is also 404 so the
-  client does not treat a failed read as a zero-probability range.
+  ticker. An unknown symbol is 404. A store error is 503 so the
+  client does not treat a failed read as a missing ticker or as a
+  zero-probability range.
+* Symbol lookup on the candles path, and the allocation ``ticker``
+  filter, match without regard to case. Dotted symbols such as
+  ``BRK.B`` are valid path segments.
 
 Confidence writes
 ^^^^^^^^^^^^^^^^^
@@ -202,3 +208,5 @@ Confidence history
   fund-version ``created_at``, then allocation ``created_at``.
 * ``?version=`` without ``fund`` or ``ticker`` keeps the previous
   serializer, prefetch, and ``-shares`` order.
+* History listing stays owner-scoped. A second user querying
+  ``?fund=`` for another owner's fund receives an empty list.

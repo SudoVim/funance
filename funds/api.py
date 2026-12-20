@@ -194,7 +194,7 @@ class FundVersionAllocationViewSet(
         queryset = filter_uuid(queryset, self.request, "fund", lookup="version__fund")
         ticker = self.request.query_params.get("ticker")
         if ticker:
-            queryset = queryset.filter(ticker_id=ticker)
+            queryset = queryset.filter(ticker__symbol__iexact=ticker)
         return queryset
 
     @override
