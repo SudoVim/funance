@@ -74,7 +74,11 @@ Holdings, from ``holdings/api.py``:
 * ``holding_account_documents`` — list, retrieve, create, update.
 * ``holding_account_cash`` — list, retrieve, create, update.
 * ``holding_account_positions`` — list and retrieve. ``open=true`` keeps
-  rows with ``quantity`` greater than zero.
+  rows with ``quantity`` greater than zero. ``cost_basis`` is the value
+  ``sync_positions`` stored on the position. As-of remaining cost is
+  ``holdings.account.cost_basis_as_of``, which FIFO-replays stored
+  actions. Serializers and views read Postgres. They do not reopen
+  uploaded statement or activity files on the request.
 
 Serializers are not a complete view of the models.
 ``FundSerializer`` includes ``portfolio_shares``, ``position_value``,
