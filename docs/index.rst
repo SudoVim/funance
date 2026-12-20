@@ -44,7 +44,9 @@ What to open
   ``funds/confidence.py``, ``funds/version_actions.py``, and :doc:`funds`.
   Fund actions and allocation actions are different lists.
 * **A new portfolio version.** ``funds/portfolio/portfolio.py``
-  ``create_new_versions``.
+  ``create_new_versions``. Sale, dividend, and cost-basis figures
+  for that version are ``funds/portfolio/version_figures.py``.
+  Pattern id ``version-cost-basis-as-of``.
 * **Week, month, or quarter performance.** ``funds/portfolio/performance.py``
   and :doc:`portfolio`.
 * **A reporting application.** ``funance/reporting.py``. The named

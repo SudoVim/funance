@@ -55,16 +55,19 @@ Funds, from ``funds/api.py``:
   ``sale_revenue``, ``dividend_revenue``, ``start_cost_basis``,
   ``current_cost_basis``, ``cost_basis_change``, and
   ``value_change_ex_basis``. Those come from
-  ``funds/portfolio/version_figures.py``. Sale revenue is closed-sale
-  proceeds in the version window. Dividend revenue is dividend
-  generations in that window. Cost basis change is remaining purchase
-  cost at the end minus remaining purchase cost before the start day.
-  Reconstruction parses holding-account documents through that day, so
-  splits and distributions stay in one share unit. An account with no
-  documents uses stored buy cost minus stored sale-lot cost. A closed
-  version reconstructs both ends. An open version uses live position
-  cost for the current end. Value change separate from cost basis is
-  market-value change minus that cost-basis change.
+  ``funds/portfolio/version_figures.py``. Sale revenue is
+  account-wide closed-sale proceeds in the version window. Dividend
+  revenue is account-wide dividend generations in that window. Cost
+  basis is remaining purchase cost of this version's allocated
+  tickers, matched by ``ticker_symbol``. Start cost is the day
+  before ``started_at``. A closed version's current cost is through
+  ``ended_at``. An open version uses the stored book. Both ends
+  FIFO-replay synced Postgres actions, the same dollars as
+  ``holdings.account.cost_basis_as_of``. They do not open uploaded
+  statement or activity files. Cost basis change is current cost
+  minus start cost. Value change separate from cost basis is
+  market-value change minus that cost-basis change. Rollover-day
+  boundaries and the rest of the assumptions are on :doc:`funds`.
 
 Holdings, from ``holdings/api.py``:
 

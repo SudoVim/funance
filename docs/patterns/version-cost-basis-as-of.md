@@ -1,20 +1,21 @@
 ---
 schema: 1
 id: version-cost-basis-as-of
-title: Version cost basis is reconstructed as of a date, including splits
+title: Version cost basis is remaining purchase cost as of a date from Postgres
 non_obvious: true
 areas:
   - funds/portfolio/version_figures.py
   - holdings/account.py
-  - holdings/fidelity.py
 ---
 
 ## Pattern
 
-Stored `HoldingAccountAction` rows are append-only. A split, reverse split, merger split, or distribution rescales in-memory buys and sells, but sync does not rewrite actions already stored. Later sells can sit in post-split quantities beside earlier buys in pre-split quantities. Replaying those stored rows FIFO mixes the two units. A reverse split or merger that renames a ticker also leaves the older buys on the old symbol's position row.
+This pattern is non-obvious. `start_cost_basis` and `current_cost_basis` are remaining purchase cost of the tickers allocated on that portfolio version. They are not the live `FundVersion.cost_basis` walk, which skips a position whose `ticker` foreign key is null. Version figures match `HoldingAccountPosition.ticker_symbol` to the allocation ticker, so an unlinked row still counts and an open version's current cost agrees with start cost.
 
-`start_cost_basis` and a closed version's `current_cost_basis` therefore parse the holding account's documents through the as-of date. That replay applies the corporate action before later trades, and a rename keeps the lots on the new symbol. An account with no documents falls back to stored buy cost minus stored sale-lot cost, which stays the same across a split because `quantity * price` does not change. An open version still reads live `position.cost_basis` for the current end.
+The as-of replay is the same Postgres FIFO as `holdings.account.cost_basis_as_of`. Sync has already rewritten actions into split- and distribution-adjusted units. Statement opening buys dated on the statement day still count when the as-of date is before that statement. HTTP serializers and views read those stored rows. They do not reopen `HoldingAccountDocument` files from disk.
+
+`start_cost_basis` uses the day before `started_at`. A closed version's `current_cost_basis` uses `ended_at`. An open version uses the stored book. Sale revenue and dividend revenue stay account-wide for the version window. Cost basis stays limited to allocated tickers. `create_new_versions` writes the same timestamp onto the previous version's `ended_at` and the new version's `started_at`, so a sale on that calendar day is inside both windows, while the new version's start cost still excludes that day's trades.
 
 ## Seen in
 
-`funds/portfolio/version_figures.py` reconstructs the as-of cost. `holdings/account.py` `parse_positions` accepts `as_of`. `holdings/fidelity.py` skips activity rows after that date.
+`funds/portfolio/version_figures.py` computes the figures. `holdings/account.py` `cost_basis_as_of` is the Postgres helper. Pattern id `split-adjusted-position-sync` is the sync those rows rely on.

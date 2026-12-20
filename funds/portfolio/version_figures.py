@@ -3,13 +3,14 @@ Cash and basis figures for one portfolio version.
 
 Sale revenue is closed-sale proceeds in the version window.
 Dividend revenue is dividend generations in that window.
-Cost basis is the remaining purchase cost of this version's fund tickers.
-A closed version reconstructs that cost through the end date. An open
-version uses live position cost. Start cost is remaining purchase cost
-before the start date. Reconstruction prefers a document parse as of
-that day, so splits, reverse splits, merger splits, and distributions
-keep buy and sell quantities in one unit. When an account has no
-documents, remaining cost is stored buy cost minus stored sale-lot cost.
+Cost basis is the remaining purchase cost of this version's allocated
+tickers. Start cost is remaining purchase cost before the start date.
+A closed version's current cost is remaining purchase cost through the
+end date. An open version's current cost is remaining purchase cost of
+the stored book. Both ends use the same Postgres FIFO as
+``holdings.account.cost_basis_as_of``. They match positions by
+``ticker_symbol``, including rows whose ``ticker`` foreign key is still
+null. They do not open ``HoldingAccountDocument`` files.
 Value change separate from cost basis is the change in unrealized gain:
 market-value change minus cost-basis change.
 """
@@ -21,18 +22,17 @@ from collections import defaultdict
 from decimal import Decimal
 
 from funds.models import FundVersionAllocation
-from funds.portfolio.models import PortfolioVersion
-from holdings.account import parse_positions
+from funds.portfolio.models import Portfolio, PortfolioVersion
+from holdings.account import latest_statement_date
 from holdings.models import (
-    HoldingAccount,
     HoldingAccountAction,
     HoldingAccountGeneration,
     HoldingAccountPosition,
     HoldingAccountSale,
 )
-from holdings.positions.position_set import PositionSet
 
 MONEY = Decimal("0.00000001")
+_OPEN_AS_OF = datetime.date.max
 
 
 def _money(value: Decimal) -> Decimal:
@@ -94,82 +94,115 @@ def _version_tickers_by_fund(version: PortfolioVersion) -> list[set[str]]:
     return list(tickers.values())
 
 
-def _stored_cost_as_of(
-    position: HoldingAccountPosition, as_of: datetime.date
+def _action_counts(
+    purchased_on: datetime.date,
+    as_of: datetime.date,
+    statement_date: datetime.date | None,
+) -> bool:
+    if purchased_on <= as_of:
+        return True
+    return (
+        statement_date is not None
+        and purchased_on == statement_date
+        and as_of < statement_date
+    )
+
+
+def _remaining_cost(
+    actions: list[HoldingAccountAction],
+    as_of: datetime.date,
+    statement_date: datetime.date | None,
 ) -> Decimal:
     """
-    Remaining cost from stored buys and sale lots.
+    Remaining FIFO purchase cost of stored actions through *as_of*.
 
-    Split-adjusted quantity and price keep ``quantity * price`` unchanged,
-    so this stays correct when earlier buys are still in pre-split units
-    and later sales are in post-split units.
+    Same replay as ``holdings.account.position_cost_basis_as_of``.
     """
-    buy_cost = Decimal("0")
-    for action in position.actions.all():
-        if action.purchased_on > as_of:
+    lots: list[list[Decimal]] = []
+    for action in actions:
+        if not _action_counts(action.purchased_on, as_of, statement_date):
             continue
         if action.action == HoldingAccountAction.Action.BUY:
-            buy_cost += action.quantity * action.price
-    sold_cost = Decimal("0")
-    for sale in position.sales.all():
-        if sale.sale_date > as_of:
+            lots.append([action.quantity, action.price])
             continue
-        sold_cost += sale.quantity * sale.purchase_price
-    return buy_cost - sold_cost
+
+        remaining = action.quantity
+        while remaining > 0 and lots:
+            lot = lots[0]
+            take = min(lot[0], remaining)
+            lot[0] -= take
+            remaining -= take
+            if lot[0] == 0:
+                _ = lots.pop(0)
+
+    return Decimal(sum((quantity * price for quantity, price in lots), Decimal("0")))
 
 
-def _parsed_positions_as_of(
-    account: HoldingAccount,
-    as_of: datetime.date,
-    cache: dict[object, PositionSet],
-) -> PositionSet:
-    cached = cache.get(account.pk)
-    if cached is not None:
-        return cached
-    parsed = parse_positions(account, as_of)
-    cache[account.pk] = parsed
-    return parsed
+class _PortfolioCostBook:
+    """
+    Synced actions for one portfolio, loaded once for a version list.
+
+    ``holdings.account.cost_basis_as_of`` is the per-account helper. This
+    book applies that same FIFO to rows already loaded from Postgres.
+    """
+
+    def __init__(self, portfolio: Portfolio) -> None:
+        self.accounts = list(portfolio.holding_accounts.all())
+        self.statement_dates = {
+            account.pk: latest_statement_date(account) for account in self.accounts
+        }
+        positions = list(
+            HoldingAccountPosition.objects.filter(
+                holding_account__portfolio=portfolio,
+            )
+        )
+        actions_by_position: dict[object, list[HoldingAccountAction]] = defaultdict(
+            list
+        )
+        for action in HoldingAccountAction.objects.filter(
+            position__holding_account__portfolio=portfolio,
+        ).order_by("purchased_on", "action"):
+            actions_by_position[action.position.pk].append(action)
+
+        self.positions_by_account: dict[object, list[HoldingAccountPosition]] = (
+            defaultdict(list)
+        )
+        self.actions_by_position = actions_by_position
+        for position in positions:
+            self.positions_by_account[position.holding_account.pk].append(position)
+
+    def cost_as_of(self, as_of: datetime.date, symbols: set[str]) -> Decimal:
+        total = Decimal("0")
+        for account in self.accounts:
+            statement_date = self.statement_dates[account.pk]
+            for position in self.positions_by_account[account.pk]:
+                if position.ticker_symbol not in symbols:
+                    continue
+                total += _remaining_cost(
+                    self.actions_by_position[position.pk],
+                    as_of,
+                    statement_date,
+                )
+        return total
 
 
-def _account_has_documents(account: HoldingAccount) -> bool:
-    return account.documents.exists()
+def _cost_book(portfolio: Portfolio) -> _PortfolioCostBook:
+    book = getattr(portfolio, "_version_cost_book", None)
+    if isinstance(book, _PortfolioCostBook):
+        return book
+    book = _PortfolioCostBook(portfolio)
+    setattr(portfolio, "_version_cost_book", book)
+    return book
 
 
 def _reconstructed_cost_basis(
     version: PortfolioVersion,
     as_of: datetime.date,
 ) -> Decimal:
-    accounts = list(version.portfolio.holding_accounts.all())
-    parsed_by_account: dict[object, PositionSet] = {}
-    stored_positions = list(
-        HoldingAccountPosition.objects.filter(
-            holding_account__portfolio=version.portfolio,
-        )
-        .select_related("holding_account")
-        .prefetch_related("actions", "sales")
-    )
+    book = _cost_book(version.portfolio)
     total = Decimal("0")
     for tickers in _version_tickers_by_fund(version):
-        for account in accounts:
-            if _account_has_documents(account):
-                positions = _parsed_positions_as_of(account, as_of, parsed_by_account)
-                for symbol in tickers:
-                    if symbol in positions:
-                        total += positions[symbol].cost_basis
-                continue
-            for position in stored_positions:
-                if position.holding_account.pk != account.pk:
-                    continue
-                if position.ticker_symbol not in tickers:
-                    continue
-                total += _stored_cost_as_of(position, as_of)
-    return _money(total)
-
-
-def _live_cost_basis(version: PortfolioVersion) -> Decimal:
-    total = Decimal("0")
-    for fund_version in version.fund_versions.all():
-        total += fund_version.cost_basis
+        total += book.cost_as_of(as_of, tickers)
     return _money(total)
 
 
@@ -182,10 +215,10 @@ def start_cost_basis(version: PortfolioVersion) -> Decimal | None:
 
 def current_cost_basis(version: PortfolioVersion) -> Decimal:
     if version.active:
-        return _live_cost_basis(version)
+        return _reconstructed_cost_basis(version, _OPEN_AS_OF)
     _, end = _version_dates(version)
     if end is None:
-        return _live_cost_basis(version)
+        return _reconstructed_cost_basis(version, _OPEN_AS_OF)
     return _reconstructed_cost_basis(version, end)
 
 

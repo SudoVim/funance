@@ -71,9 +71,8 @@ includes ``sale_revenue``, ``dividend_revenue``, ``start_cost_basis``,
 ``current_cost_basis``, ``cost_basis_change``, and
 ``value_change_ex_basis``. Those figures are computed in
 ``funds/portfolio/version_figures.py`` and returned by the portfolio
-version serializer. Remaining cost is reconstructed by parsing
-holding-account documents through the as-of day, which applies splits
-and distributions before later sells. See :doc:`api`.
+version serializer. Remaining cost FIFO-replays synced Postgres
+actions. See :doc:`funds` and :doc:`api`.
 
 Performance periods
 -------------------
