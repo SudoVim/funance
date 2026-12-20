@@ -37,16 +37,23 @@ class StatementParser:
         self.document = document
         self.parser = DocumentParser(self.document)
 
-    def parse_positions(self) -> PositionSet:
+    @property
+    def statement_date(self) -> datetime.date:
         """
-        Parse a set of initial positions out of the document.
+        Statement date from the filename segment after the first hyphen.
         """
         file_str = self.document.document.name.split("/")[-1].split("-")[1]
         m = re.search(r"(\d+)", file_str)
         assert m is not None
 
         raw_date = m.groups()[0]
-        statement_date = datetime.datetime.strptime(raw_date, "%m%d%Y").date()
+        return datetime.datetime.strptime(raw_date, "%m%d%Y").date()
+
+    def parse_positions(self) -> PositionSet:
+        """
+        Parse a set of initial positions out of the document.
+        """
+        statement_date = self.statement_date
 
         # Parse "normal" positions from the core account
         positions = PositionSet()
@@ -113,9 +120,15 @@ class ActivityParser:
         self.account_number = account_number
         self.aliases = aliases or {}
 
-    def parse_positions(self, positions: PositionSet) -> PositionSet:
+    def parse_positions(
+        self,
+        positions: PositionSet,
+        as_of: datetime.date | None = None,
+    ) -> PositionSet:
         """
         Parse a set of initial positions out of the document.
+
+        When *as_of* is set, rows after that date are skipped.
         """
         positions = positions.copy()
         lines = self.parser.lines_between("Run Date")
@@ -144,6 +157,10 @@ class ActivityParser:
 
         rows = sorted(list(csv.DictReader(lines)), key=key)
         for row in rows:
+            if as_of is not None:
+                run_raw = (row.get("Run Date") or "").strip()
+                if run_raw and self.parse_date(run_raw) > as_of:
+                    continue
             self.parse_activity(positions, row)
 
         return positions

@@ -1,3 +1,4 @@
+import datetime
 from decimal import Decimal
 from typing import cast
 
@@ -25,10 +26,18 @@ def parse_and_sync_positions(self: HoldingAccount) -> None:
     sync_positions(self, positions)
 
 
-def parse_positions(self: HoldingAccount) -> PositionSet:
+def parse_positions(
+    self: HoldingAccount,
+    as_of: datetime.date | None = None,
+) -> PositionSet:
     """
     Parse the positions from the given :class:`HoldingAccount` into a
     :class:`PositionSet`.
+
+    When *as_of* is set, the statement is used only when its date is on
+    or before that day, and activity rows after that day are skipped.
+    Splits, reverse splits, merger splits, and distributions are applied
+    in that replay, so remaining cost stays in one share unit.
     """
     statement = (
         self.documents.filter(
@@ -39,7 +48,9 @@ def parse_positions(self: HoldingAccount) -> PositionSet:
     )
     positions = PositionSet()
     if statement is not None:
-        positions = StatementParser(statement).parse_positions()
+        parser = StatementParser(statement)
+        if as_of is None or parser.statement_date <= as_of:
+            positions = parser.parse_positions()
 
     aliases = self.aliases_dict
     activities = self.documents.filter(
@@ -47,7 +58,10 @@ def parse_positions(self: HoldingAccount) -> PositionSet:
     ).order_by("order", "created_at")
     for activity in activities:
         parser = ActivityParser(activity, account_number=self.number, aliases=aliases)
-        positions = parser.parse_positions(positions)
+        if as_of is None:
+            positions = parser.parse_positions(positions)
+        else:
+            positions = parser.parse_positions(positions, as_of)
 
     return positions
 

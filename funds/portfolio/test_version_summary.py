@@ -3,6 +3,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import pytz
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 
 from accounts.models import Account
@@ -19,6 +20,7 @@ from funds.portfolio.version_summary import (
 from holdings.models import (
     HoldingAccount,
     HoldingAccountAction,
+    HoldingAccountDocument,
     HoldingAccountGeneration,
     HoldingAccountPosition,
     HoldingAccountSale,
@@ -225,6 +227,8 @@ class VersionSummaryTests(TestCase):
         )
 
     def test_report_includes_sale_dividend_and_basis_figures(self):
+        self.version.active = False
+        self.version.save(update_fields=["active"])
         HoldingAccountSale.objects.create(
             position=self.position,
             quantity=Decimal("1"),
@@ -240,13 +244,55 @@ class VersionSummaryTests(TestCase):
             amount=Decimal("0.40"),
             cost_basis=Decimal("0"),
         )
+        # Stored MSFT rows keep the pre-distribution buy and a post-distribution
+        # sell. Document replay applies the distribution first, so remaining
+        # MSFT cost is 75 rather than a mixed-unit FIFO of 50.
+        msft = HoldingAccountPosition.objects.create(
+            holding_account=self.holding_account,
+            ticker_symbol="MSFT",
+            quantity=Decimal("15"),
+            cost_basis=Decimal("75"),
+        )
+        HoldingAccountAction.objects.create(
+            position=msft,
+            purchased_on=datetime.date(2026, 11, 5),
+            action=HoldingAccountAction.Action.BUY,
+            quantity=Decimal("10"),
+            price=Decimal("10"),
+        )
+        HoldingAccountAction.objects.create(
+            position=msft,
+            purchased_on=datetime.date(2026, 11, 18),
+            action=HoldingAccountAction.Action.SELL,
+            quantity=Decimal("5"),
+            price=Decimal("6"),
+        )
+        HoldingAccountDocument.objects.create(
+            holding_account=self.holding_account,
+            document=SimpleUploadedFile(
+                "stock-transactions-2026.csv",
+                (
+                    "Run Date,Action,Symbol,Quantity,Price,Amount\n"
+                    "10/01/2026,YOU BOUGHT AAPL,AAPL,99,1,0\n"
+                    "11/05/2026,YOU BOUGHT MSFT,MSFT,10,10,0\n"
+                    "11/10/2026,DISTRIBUTION MSFT,MSFT,10,0,0\n"
+                    "11/15/2026,YOU BOUGHT AAPL,AAPL,2,12.5,0\n"
+                    "11/18/2026,YOU SOLD MSFT,MSFT,-5,6,0\n"
+                    "11/20/2026,YOU SOLD AAPL,AAPL,-1,13,0\n"
+                    "\n"
+                ).encode(),
+                content_type="text/csv",
+            ),
+            document_type=HoldingAccountDocument.DocumentType.ACTIVITY,
+        )
         report = portfolio_version_report(self.version)
+        self.assertFalse(report["active"])
         self.assertEqual(Decimal("13"), Decimal(report["sale_revenue"]))
         self.assertEqual(Decimal("1.25"), Decimal(report["dividend_revenue"]))
         self.assertEqual(Decimal("99"), Decimal(report["start_cost_basis"]))
-        self.assertIsNotNone(report["current_cost_basis"])
-        self.assertIsNotNone(report["cost_basis_change"])
-        self.assertIsNotNone(report["value_change_ex_basis"])
+        self.assertEqual(Decimal("198"), Decimal(report["current_cost_basis"]))
+        self.assertEqual(Decimal("99"), Decimal(report["cost_basis_change"]))
+        self.assertEqual(Decimal("-49"), Decimal(report["value_change_ex_basis"]))
 
     def test_open_version_includes_actions_after_the_start_date(self):
         self.version.ended_at = None

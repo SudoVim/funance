@@ -32,6 +32,11 @@ Parse, then sync
    ``created_at``, through ``ActivityParser``. Aliases map discoverable
    symbols such as CUSIPs onto ticker symbols.
 
+``parse_positions`` accepts an optional ``as_of`` date. The statement is
+kept only when its filename date is on or before that day, and activity
+rows after that day are skipped. Version cost-basis figures use that
+replay. Pattern id ``version-cost-basis-as-of``.
+
 ``sync_positions`` writes that set. For each symbol it gets or creates a
 ``HoldingAccountPosition``, then calls ``sync_position_actions``,
 ``sync_position_sales``, ``shore_up_buy_actions``, and

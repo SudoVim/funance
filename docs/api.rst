@@ -59,9 +59,12 @@ Funds, from ``funds/api.py``:
   proceeds in the version window. Dividend revenue is dividend
   generations in that window. Cost basis change is remaining purchase
   cost at the end minus remaining purchase cost before the start day.
-  A closed version reconstructs both ends from trades. An open version
-  uses live position cost for the current end. Value change separate
-  from cost basis is market-value change minus that cost-basis change.
+  Reconstruction parses holding-account documents through that day, so
+  splits and distributions stay in one share unit. An account with no
+  documents uses stored buy cost minus stored sale-lot cost. A closed
+  version reconstructs both ends. An open version uses live position
+  cost for the current end. Value change separate from cost basis is
+  market-value change minus that cost-basis change.
 
 Holdings, from ``holdings/api.py``:
 
