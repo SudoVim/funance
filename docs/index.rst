@@ -61,8 +61,9 @@ What to open
 * **The deployable image or its environment settings.** ``Dockerfile``,
   ``funance/settings.py``, and ``funance/deploy_env.py``. Pattern id
   ``deploy-env``.
-* **An HTTP route.** ``funds/api.py`` and ``holdings/api.py``
-  ``register_routes``, or ``accounts/api.py``. See :doc:`api`.
+* **An HTTP route.** ``funds/api.py``, ``holdings/api.py``, and
+  ``tickers/api.py`` ``register_routes``, or ``accounts/api.py``. See
+  :doc:`api`.
   ``/healthz`` is the readiness path. Pattern id ``healthz-readiness``.
 * **An admin button.** The ``change_actions`` tuple on the matching
   ``*Admin`` class. The button calls a module-level function. See

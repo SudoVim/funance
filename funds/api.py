@@ -34,6 +34,7 @@ from funds.version_actions import (
 
 from .serializers import (
     FundSerializer,
+    FundVersionAllocationHistorySerializer,
     FundVersionAllocationSerializer,
     FundVersionSerializer,
     PortfolioMonthSerializer,
@@ -144,6 +145,10 @@ class FundVersionViewSet(
         return self._apply(reset_portfolio_to_value)
 
 
+def _allocation_history_request(request: Request) -> bool:
+    return bool(request.query_params.get("fund") or request.query_params.get("ticker"))
+
+
 class FundVersionAllocationViewSet(
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
@@ -158,14 +163,49 @@ class FundVersionAllocationViewSet(
     permission_classes = [IsAuthenticated]
 
     @override
+    def get_serializer_class(self) -> type[BaseSerializer]:
+        if self.action == "list" and _allocation_history_request(self.request):
+            return FundVersionAllocationHistorySerializer
+        return FundVersionAllocationSerializer
+
+    @override
     def get_queryset(self) -> QuerySet[FundVersionAllocation]:
-        queryset = (
-            FundVersionAllocation.objects.filter(version__fund__owner=self.request.user)
-            .select_related("ticker", "version", "version__fund")
-            .prefetch_related(*FundVersionAllocation.Prefetch.PositionValue)
-            .order_by("-shares")
+        queryset = FundVersionAllocation.objects.filter(
+            version__fund__owner=self.request.user
         )
-        return filter_uuid(queryset, self.request, "version")
+        if self.action == "list" and _allocation_history_request(self.request):
+            queryset = queryset.select_related(
+                "ticker",
+                "version",
+                "version__fund",
+                "version__portfolio_version",
+            ).order_by(
+                "version__portfolio_version__started_at",
+                "version__created_at",
+                "created_at",
+            )
+        else:
+            queryset = (
+                queryset.select_related("ticker", "version", "version__fund")
+                .prefetch_related(*FundVersionAllocation.Prefetch.PositionValue)
+                .order_by("-shares")
+            )
+        queryset = filter_uuid(queryset, self.request, "version")
+        queryset = filter_uuid(queryset, self.request, "fund", lookup="version__fund")
+        ticker = self.request.query_params.get("ticker")
+        if ticker:
+            queryset = queryset.filter(ticker_id=ticker)
+        return queryset
+
+    @override
+    def update(self, request: Request, *args: object, **kwargs: object) -> Response:
+        allocation = self.get_object()
+        if not allocation.version.active:
+            return Response(
+                {"detail": ("Cannot update an allocation on a closed fund version.")},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return super().update(request, *args, **kwargs)
 
 
 class PortfolioViewSet(

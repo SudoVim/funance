@@ -6,11 +6,11 @@ does not require authentication, and a Host that is not in
 ``ALLOWED_HOSTS`` still gets 200. Pattern id ``healthz-readiness``.
 
 Routes mount at ``/api/v1/``. ``api/urls.py`` builds one DRF router from
-``funds.api.register_routes`` and ``holdings.api.register_routes``, then
-includes ``accounts.api``. Knox token auth. Settings set the
-authentication class and a page size of 100, and do not set
-``DEFAULT_PERMISSION_CLASSES``. Views that need a user set
-``IsAuthenticated`` themselves.
+``funds.api.register_routes``, ``holdings.api.register_routes``, and
+``tickers.api.register_routes``, then includes ``accounts.api``. Knox
+token auth. Settings set the authentication class and a page size of
+100, and do not set ``DEFAULT_PERMISSION_CLASSES``. Views that need a
+user set ``IsAuthenticated`` themselves.
 
 Querysets that take an owner are limited to ``request.user``. Create
 sets ``owner``. There is no delete mixin on these viewsets.
@@ -31,7 +31,20 @@ Funds, from ``funds/api.py``:
   ``allocate_from_positions``, ``reset_portfolio_to_value``.
   ``FundVersionSerializer`` includes ``confidence_percentage`` and
   nested allocations with ``version_action`` and ``modify_shares``.
-* ``fund_version_allocations`` — list, retrieve, update.
+* ``fund_version_allocations`` — list, retrieve, update. Filter with
+  ``version``. ``PATCH`` and ``PUT`` accept ``weekly_confidence``,
+  ``monthly_confidence``, and ``quarterly_confidence`` only in
+  ``0``–``100``, and reject the write with 400 when
+  ``instance.version.active`` is false. Filter with ``fund`` and/or
+  ``ticker`` for confidence history. That list uses a lighter
+  serializer: ``id``, ``version``, ``ticker``, the three confidence
+  integers, ``version_active``, ``portfolio_version``, ``started_at``,
+  and ``ended_at``. Rows are ordered by the linked portfolio version's
+  ``started_at``, then the fund version's ``created_at``, then the
+  allocation's ``created_at``. That path does not prefetch holding
+  accounts. ``GET /api/v1/fund_version_allocations/?version=`` keeps
+  the existing allocation serializer, including live position and
+  budget fields.
 * ``portfolios`` — list and retrieve. Detail ``POST``:
   ``update_tickers``, ``sync_performance``, ``create_new_versions``.
   Detail ``GET``: ``available_interest``,
@@ -74,6 +87,28 @@ Funds, from ``funds/api.py``:
   Rollover-day boundaries and the rest of the assumptions are on
   :doc:`funds`. Pattern id ``symbol-rename-mapping``.
 
+Tickers, from ``tickers/api.py``:
+
+* ``GET /api/v1/tickers/{symbol}/candles/`` — authenticated read of
+  aggregated candles and the last finished range. Query ``period`` is
+  ``weekly``, ``monthly``, or ``quarterly`` (default ``weekly``).
+  Query ``limit`` is the number of finished bars to return (default
+  26, max 120). The payload includes ``symbol``, ``period``,
+  ``limit``, ``bars``, ``break_levels``, and
+  ``break_probabilities``. Each bar has ``date`` (the first stored
+  session in that week, month, or quarter, matching
+  ``tickers/luongo.py``), ``open``, ``high``, ``low``, ``close``, and
+  ``complete``. Finished bars are ``complete: true``. The current
+  unfinished bar, when one exists, is appended with
+  ``complete: false`` and does not count against ``limit``.
+  ``break_levels`` are the last finished bar's ``high`` and ``low``.
+  ``break_probabilities`` are ``upside``, ``downside``, ``inside``,
+  ``sample_count``, and ``available``, taken from
+  ``tickers.break_note.range_reading``. Unknown symbols are 404.
+  Invalid ``period`` or ``limit`` is 400. A ticker with no stored
+  daily bars returns 200 with empty ``bars`` and unavailable
+  probabilities. An Elasticsearch read failure is 404.
+
 Holdings, from ``holdings/api.py``:
 
 * ``holding_accounts`` — list, retrieve, create, update. Detail ``POST``:
@@ -99,3 +134,71 @@ that can raise use ``safe_decimal`` (``SafeDecimalField``) in
 ``funds/serializers.py``. ``FundSerializer`` declares ``DecimalField``
 for those four properties. Related ids in request bodies use
 ``RelatedIdField`` in ``api/fields.py``.
+
+Purpose and assumptions
+-----------------------
+
+These are the claims the confidence-update API relies on. Challenge
+them here if the UI or the product meaning changes.
+
+Candles and break probabilities
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``GET /api/v1/tickers/{symbol}/candles/`` exists so the confidence UI
+can draw the same finished range the admin already shows beside each
+confidence field, without opening Django admin. It reuses
+``load_daily_bars``, ``aggregate_bars``, ``completed_bars``, and
+``range_reading``. It does not invent a second aggregation or a second
+probability count.
+
+* Tickers are global. Any authenticated user can read any stored
+  symbol. The endpoint does not filter by portfolio ownership.
+* ``period`` defaults to ``weekly`` because that is the cadence the
+  Monday note treats as the actionable look. ``limit`` defaults to 26
+  finished bars, about half a year of weeks, and refuses values above
+  120 so one request cannot dump the full aggregated history.
+* A bar's ``date`` is the first stored session in that period, the
+  same date ``aggregate_bars`` writes. The unfinished period that
+  contains today is included and marked ``complete: false``. Break
+  levels and probabilities still come from the last finished bar.
+* Probabilities are the ``range_reading`` shares as counted: how often
+  the next finished bar closed above the range, below it, or inside
+  it after the same setup. They are not conditioned on where the
+  unfinished bar currently sits inside or outside that range. The
+  open bar can still change high, low, and close, so it is not the
+  setup.
+* Quarterly samples are often thin. The payload still returns
+  ``sample_count`` and the three shares when the setup has been seen
+  at least once. ``available`` is false when history is too short or
+  the setup has not been seen. The admin Monday note hides quarterly
+  rates; this read path does not, so the UI can show the count.
+* Missing Elasticsearch bars are an empty chart, not a missing
+  ticker. An unknown symbol is 404. A store error is also 404 so the
+  client does not treat a failed read as a zero-probability range.
+
+Confidence writes
+^^^^^^^^^^^^^^^^^
+
+* ``weekly_confidence``, ``monthly_confidence``, and
+  ``quarterly_confidence`` are percentages. The serializer rejects
+  values below 0 or above 100 with 400. The columns stay
+  ``PositiveIntegerField``; this change does not add a database
+  check constraint or a migration.
+* A closed fund version (``active=False``) is a historical snapshot.
+  ``PATCH`` and ``PUT`` on its allocations return 400. Reads still
+  work, including confidence history.
+
+Confidence history
+^^^^^^^^^^^^^^^^^^
+
+* ``GET /api/v1/fund_version_allocations/?fund=&ticker=`` exists so
+  the UI can plot how confidence moved across versions without
+  listing ``fund_versions``. That list walks holding-account
+  ``PositionValue`` prefetch and is the slow path.
+* History rows omit live position, budget, and suggested-share
+  fields. They add ``version_active``, ``portfolio_version``,
+  ``started_at``, and ``ended_at`` from the linked portfolio version.
+* Ordering is chronological by portfolio-version ``started_at``, then
+  fund-version ``created_at``, then allocation ``created_at``.
+* ``?version=`` without ``fund`` or ``ticker`` keeps the previous
+  serializer, prefetch, and ``-shares`` order.

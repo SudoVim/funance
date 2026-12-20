@@ -1,3 +1,4 @@
+import datetime
 import decimal
 from typing import Any, cast
 
@@ -135,6 +136,9 @@ class FundVersionAllocationSerializer(serializers.ModelSerializer):
     position_confidence_percentage = safe_decimal()
     suggested_shares = safe_integer()
     suggested_change = safe_decimal()
+    weekly_confidence = serializers.IntegerField(min_value=0, max_value=100)
+    monthly_confidence = serializers.IntegerField(min_value=0, max_value=100)
+    quarterly_confidence = serializers.IntegerField(min_value=0, max_value=100)
 
     class Meta:
         model = FundVersionAllocation
@@ -168,6 +172,58 @@ class FundVersionAllocationSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+
+class FundVersionAllocationHistorySerializer(serializers.ModelSerializer):
+    """
+    Confidence history for one fund and ticker, without holding-account values.
+    """
+
+    serializer_related_field = RelatedIdField
+    version_active = serializers.BooleanField(source="version.active", read_only=True)
+    portfolio_version = serializers.SerializerMethodField()
+    started_at = serializers.SerializerMethodField()
+    ended_at = serializers.SerializerMethodField()
+
+    class Meta:
+        model = FundVersionAllocation
+        fields = [
+            "id",
+            "version",
+            "ticker",
+            "weekly_confidence",
+            "monthly_confidence",
+            "quarterly_confidence",
+            "version_active",
+            "portfolio_version",
+            "started_at",
+            "ended_at",
+        ]
+        read_only_fields = fields
+
+    def get_portfolio_version(self, obj: FundVersionAllocation) -> str | None:
+        portfolio_version = obj.version.portfolio_version
+        if portfolio_version is None:
+            return None
+        return str(portfolio_version.pk)
+
+    def get_started_at(self, obj: FundVersionAllocation) -> datetime.datetime | None:
+        portfolio_version = obj.version.portfolio_version
+        if portfolio_version is None:
+            return None
+        started_at = portfolio_version.started_at
+        if started_at is None:
+            return None
+        return started_at
+
+    def get_ended_at(self, obj: FundVersionAllocation) -> datetime.datetime | None:
+        portfolio_version = obj.version.portfolio_version
+        if portfolio_version is None:
+            return None
+        ended_at = portfolio_version.ended_at
+        if ended_at is None:
+            return None
+        return ended_at
 
 
 class FundVersionSerializer(serializers.ModelSerializer):
