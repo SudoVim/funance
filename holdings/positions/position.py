@@ -153,6 +153,7 @@ class Position(Pythonable["PositionDict"], Copyable):
         self.available_purchases = self.available_purchases.add_split(
             new_symbol, proportion
         )
+        self.sales = self.sales.add_split(new_symbol, proportion)
 
     def add_distribution(self, new_shares: Decimal) -> None:
         """
@@ -171,6 +172,7 @@ class Position(Pythonable["PositionDict"], Copyable):
         self.available_purchases = self.available_purchases.add_split(
             self.symbol, proportion
         )
+        self.sales = self.sales.add_split(self.symbol, proportion)
 
     @override
     def to_python(self) -> Pythonic:

@@ -33,7 +33,12 @@ What to open
   :doc:`holdings`. The owner opens Fidelity, downloads the activity CSV,
   and copies cash and pending balances from that same page. Which rows
   the parser records is on :doc:`holdings`.
-* **Saving a parse into Postgres.** ``holdings/account.py``.
+* **Saving a parse into Postgres.** ``holdings/account.py``. Sync
+  rewrites actions and sales so split-adjusted units stay consistent.
+  As-of cost basis is ``cost_basis_as_of`` over those stored rows.
+  Pattern id ``split-adjusted-position-sync``. The purpose of the
+  synced models and the assumptions they rely on are in
+  :doc:`holdings`.
 * **In-memory buy, sale, and cashflow math.** ``holdings/positions/``.
 * **Fund versions, confidence, or share actions.** ``funds/funds.py``,
   ``funds/confidence.py``, ``funds/version_actions.py``, and :doc:`funds`.

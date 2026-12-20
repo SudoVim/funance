@@ -1,9 +1,12 @@
+import datetime
+from collections.abc import Iterable
 from decimal import Decimal
 from typing import cast
 
+from django.db import transaction
 from django_rq import job
 
-from holdings.fidelity import ActivityParser, StatementParser
+from holdings.fidelity import ActivityParser, StatementParser, statement_filename_date
 from holdings.models import (
     HoldingAccount,
     HoldingAccountAction,
@@ -14,6 +17,8 @@ from holdings.models import (
 )
 from holdings.positions.position import Position
 from holdings.positions.position_set import PositionSet
+
+_PRICE = Decimal("0.00000001")
 
 
 @job("low")
@@ -52,10 +57,35 @@ def parse_positions(self: HoldingAccount) -> PositionSet:
     return positions
 
 
+def latest_statement_date(self: HoldingAccount) -> datetime.date | None:
+    """
+    Filename date of the latest statement document, or ``None``.
+
+    Reads the stored filename only. Does not open the uploaded file.
+    """
+    statement = (
+        self.documents.filter(
+            document_type=HoldingAccountDocument.DocumentType.STATEMENT,
+        )
+        .order_by("-created_at")
+        .first()
+    )
+    if statement is None:
+        return None
+    return statement_filename_date(statement)
+
+
+@transaction.atomic
 def sync_positions(self: HoldingAccount, positions: PositionSet) -> None:
     """
     Sync actions for the given *positions*.
+
+    Actions and sales are rewritten from the parsed set so stored rows stay
+    in the current split- and distribution-adjusted share units. Positions
+    whose symbols are absent from *positions* are removed, which drops the
+    old ticker after a reverse split or merger rename.
     """
+    parsed_symbols = set(positions)
     for position in positions.values():
         ha_position, _ = self.positions.get_or_create(ticker_symbol=position.symbol)
         sync_position_actions(ha_position, position)
@@ -67,18 +97,21 @@ def sync_positions(self: HoldingAccount, positions: PositionSet) -> None:
         ha_position.cost_basis = position.cost_basis
         ha_position.save()
 
+    # An empty parse (no documents) must not wipe stored positions. A
+    # non-empty parse is the current book, so symbols that disappeared
+    # after a reverse split or merger rename are removed with their rows.
+    if parsed_symbols:
+        _ = self.positions.exclude(ticker_symbol__in=parsed_symbols).delete()
+
 
 def sync_position_actions(self: HoldingAccountPosition, position: Position) -> None:
     """
-    Sync actions for the given *positions* for the given *symbol*.
+    Replace stored actions with the parsed *position* actions.
     """
+    _ = self.actions.all().delete()
 
     def get_actions_insert():
-        latest_action = self.actions.order_by("-purchased_on").first()
         for action in position.actions:
-            if latest_action and action.date <= latest_action.purchased_on:
-                continue
-
             yield HoldingAccountAction(
                 position=self,
                 purchased_on=action.date,
@@ -92,7 +125,7 @@ def sync_position_actions(self: HoldingAccountPosition, position: Position) -> N
                 has_remaining_quantity=(
                     True if action.action == HoldingAccountAction.Action.BUY else False
                 ),
-                price=action.price.quantize(Decimal("0.00000001")),
+                price=action.price.quantize(_PRICE),
             )
 
     _ = self.actions.bulk_create(get_actions_insert())
@@ -100,22 +133,19 @@ def sync_position_actions(self: HoldingAccountPosition, position: Position) -> N
 
 def sync_position_sales(self: HoldingAccountPosition, position: Position) -> None:
     """
-    Sync sales for the given *positions* for the given *symbol*.
+    Replace stored sales with the parsed *position* sales.
     """
+    _ = self.sales.all().delete()
 
     def get_sales_insert():
-        latest_sale = self.sales.order_by("-sale_date").first()
         for sale in position.sales:
-            if latest_sale and sale.sale_date <= latest_sale.sale_date:
-                continue
-
             yield HoldingAccountSale(
                 position=self,
                 quantity=sale.quantity,
                 purchase_date=sale.purchase_date,
-                purchase_price=sale.purchase_price.quantize(Decimal("0.00000001")),
+                purchase_price=sale.purchase_price.quantize(_PRICE),
                 sale_date=sale.sale_date,
-                sale_price=sale.sale_price.quantize(Decimal("0.00000001")),
+                sale_price=sale.sale_price.quantize(_PRICE),
             )
 
     _ = self.sales.bulk_create(get_sales_insert())
@@ -181,3 +211,71 @@ def sync_position_generations(self: HoldingAccountPosition, position: Position) 
             )
 
     _ = self.generations.bulk_create(get_generations_insert())
+
+
+def _action_in_as_of(
+    purchased_on: datetime.date,
+    as_of: datetime.date,
+    statement_date: datetime.date | None,
+) -> bool:
+    if purchased_on <= as_of:
+        return True
+    # Statement seeds are dated on the statement day and stand for holdings
+    # already held before that snapshot. Activity files start after it.
+    return (
+        statement_date is not None
+        and purchased_on == statement_date
+        and as_of < statement_date
+    )
+
+
+def position_cost_basis_as_of(
+    self: HoldingAccountPosition,
+    as_of: datetime.date,
+    statement_date: datetime.date | None = None,
+) -> Decimal:
+    """
+    Remaining FIFO purchase cost of stored actions through *as_of*.
+
+    Replays ``HoldingAccountAction`` rows only. Does not read documents.
+    """
+    lots: list[list[Decimal]] = []
+    for action in self.actions.order_by("purchased_on", "action"):
+        if not _action_in_as_of(action.purchased_on, as_of, statement_date):
+            continue
+        if action.action == HoldingAccountAction.Action.BUY:
+            lots.append([action.quantity, action.price])
+            continue
+
+        remaining = action.quantity
+        while remaining > 0 and lots:
+            lot = lots[0]
+            take = min(lot[0], remaining)
+            lot[0] -= take
+            remaining -= take
+            if lot[0] == 0:
+                _ = lots.pop(0)
+
+    return Decimal(sum((quantity * price for quantity, price in lots), Decimal("0")))
+
+
+def cost_basis_as_of(
+    self: HoldingAccount,
+    as_of: datetime.date,
+    symbols: Iterable[str] | None = None,
+) -> Decimal:
+    """
+    Remaining purchase cost of this account's stored positions through *as_of*.
+
+    Uses Postgres rows written by ``sync_positions``. Does not open uploaded
+    statement or activity files.
+    """
+    statement_date = latest_statement_date(self)
+    positions = self.positions.all()
+    if symbols is not None:
+        positions = positions.filter(ticker_symbol__in=list(symbols))
+
+    total = Decimal("0")
+    for position in positions:
+        total += position_cost_basis_as_of(position, as_of, statement_date)
+    return total
