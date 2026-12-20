@@ -376,3 +376,185 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
         self.assertEqual(1, response.data["count"])
         self.assertEqual("Growth", response.data["results"][0]["fund_name"])
         self.assertEqual("ADD", response.data["results"][0]["version_action"])
+
+    def test_list_allocations_for_a_version_keeps_position_fields(self):
+        request = self.factory.get(
+            "/api/v1/fund_version_allocations",
+            {"version": str(self.fund_version.pk)},
+        )
+        self.authenticate(request)
+        response = FundVersionAllocationViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(1, response.data["count"])
+        row = response.data["results"][0]
+        self.assertEqual(str(self.allocation.pk), row["id"])
+        self.assertEqual(10, row["weekly_confidence"])
+        self.assertIn("position_value", row)
+        self.assertIn("shares", row)
+        self.assertNotIn("version_active", row)
+
+    def test_confidence_must_stay_between_0_and_100(self):
+        request = self.factory.patch(
+            f"/api/v1/fund_version_allocations/{self.allocation.pk}",
+            {"weekly_confidence": 101},
+        )
+        self.authenticate(request)
+        response = FundVersionAllocationViewSet.as_view({"patch": "partial_update"})(
+            request, pk=self.allocation.pk
+        )
+        self.assertEqual(400, response.status_code)
+        self.assertIn("weekly_confidence", response.data)
+
+        request = self.factory.patch(
+            f"/api/v1/fund_version_allocations/{self.allocation.pk}",
+            {"monthly_confidence": -1},
+        )
+        self.authenticate(request)
+        response = FundVersionAllocationViewSet.as_view({"patch": "partial_update"})(
+            request, pk=self.allocation.pk
+        )
+        self.assertEqual(400, response.status_code)
+        self.assertIn("monthly_confidence", response.data)
+
+        request = self.factory.patch(
+            f"/api/v1/fund_version_allocations/{self.allocation.pk}",
+            {
+                "weekly_confidence": 0,
+                "monthly_confidence": 100,
+                "quarterly_confidence": 50,
+            },
+        )
+        self.authenticate(request)
+        response = FundVersionAllocationViewSet.as_view({"patch": "partial_update"})(
+            request, pk=self.allocation.pk
+        )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(0, response.data["weekly_confidence"])
+        self.assertEqual(100, response.data["monthly_confidence"])
+        self.assertEqual(50, response.data["quarterly_confidence"])
+
+    def test_cannot_update_an_allocation_on_a_closed_version(self):
+        self.fund_version.active = False
+        self.fund_version.save(update_fields=["active"])
+        request = self.factory.patch(
+            f"/api/v1/fund_version_allocations/{self.allocation.pk}",
+            {"weekly_confidence": 80},
+        )
+        self.authenticate(request)
+        response = FundVersionAllocationViewSet.as_view({"patch": "partial_update"})(
+            request, pk=self.allocation.pk
+        )
+        self.assertEqual(400, response.status_code)
+        self.assertEqual(
+            "Cannot update an allocation on a closed fund version.",
+            response.data["detail"],
+        )
+        self.allocation.refresh_from_db()
+        self.assertEqual(10, self.allocation.weekly_confidence)
+
+        request = self.factory.put(
+            f"/api/v1/fund_version_allocations/{self.allocation.pk}",
+            {
+                "weekly_confidence": 80,
+                "monthly_confidence": 60,
+                "quarterly_confidence": 40,
+                "shares": 100,
+                "version_action": FundVersionAllocation.VersionAction.HOLD,
+                "modify_shares": 0,
+            },
+        )
+        self.authenticate(request)
+        response = FundVersionAllocationViewSet.as_view({"put": "update"})(
+            request, pk=self.allocation.pk
+        )
+        self.assertEqual(400, response.status_code)
+
+    def test_confidence_history_filters_by_fund_and_ticker(self):
+        started = pytz.utc.localize(datetime.datetime(2026, 10, 1, 12, 0, 0))
+        ended = pytz.utc.localize(datetime.datetime(2026, 11, 1, 12, 0, 0))
+        older_portfolio_version = PortfolioVersion.objects.create(
+            portfolio=self.portfolio,
+            active=False,
+            started_at=started,
+            ended_at=ended,
+            shares=10000,
+        )
+        older_fund_version = FundVersion.objects.create(
+            fund=self.fund,
+            portfolio_version=older_portfolio_version,
+            active=False,
+            shares=1000,
+        )
+        older_allocation = FundVersionAllocation.objects.create(
+            version=older_fund_version,
+            ticker=self.ticker,
+            weekly_confidence=5,
+            monthly_confidence=6,
+            quarterly_confidence=7,
+        )
+        self.previous_version.started_at = ended
+        self.previous_version.save(update_fields=["started_at"])
+        other_ticker = Ticker.objects.create(symbol="MSFT", current_price=Decimal("20"))
+        FundVersionAllocation.objects.create(
+            version=self.fund_version,
+            ticker=other_ticker,
+            weekly_confidence=1,
+        )
+
+        request = self.factory.get(
+            "/api/v1/fund_version_allocations",
+            {"fund": str(self.fund.pk), "ticker": "AAPL"},
+        )
+        self.authenticate(request)
+        with CaptureQueriesContext(connection) as captured:
+            response = FundVersionAllocationViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(2, response.data["count"])
+        first = response.data["results"][0]
+        second = response.data["results"][1]
+        self.assertEqual(str(older_allocation.pk), first["id"])
+        self.assertEqual(5, first["weekly_confidence"])
+        self.assertFalse(first["version_active"])
+        self.assertEqual(str(older_portfolio_version.pk), first["portfolio_version"])
+        self.assertEqual(str(self.allocation.pk), second["id"])
+        self.assertTrue(second["version_active"])
+        self.assertEqual(str(self.previous_version.pk), second["portfolio_version"])
+        self.assertNotIn("position_value", first)
+        self.assertNotIn("shares", first)
+        self.assertLessEqual(len(captured), 8)
+        self.assertFalse(
+            any("holding_account" in query["sql"].lower() for query in captured)
+        )
+
+        request = self.factory.get(
+            "/api/v1/fund_version_allocations",
+            {"fund": str(self.fund.pk), "ticker": "aapl"},
+        )
+        self.authenticate(request)
+        response = FundVersionAllocationViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(2, response.data["count"])
+        self.assertEqual("AAPL", response.data["results"][0]["ticker"])
+
+    def test_confidence_history_hides_another_users_fund(self):
+        other_portfolio = Portfolio.objects.create(owner=self.other, name="Hidden")
+        other_fund = Fund.objects.create(
+            owner=self.other,
+            portfolio=other_portfolio,
+            name="Hidden",
+        )
+        other_version = FundVersion.objects.create(fund=other_fund, active=True)
+        FundVersionAllocation.objects.create(
+            version=other_version,
+            ticker=self.ticker,
+            weekly_confidence=1,
+        )
+        request = self.factory.get(
+            "/api/v1/fund_version_allocations",
+            {"fund": str(other_fund.pk)},
+        )
+        self.authenticate(request)
+        response = FundVersionAllocationViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(0, response.data["count"])
+        self.assertEqual([], response.data["results"])
