@@ -108,6 +108,12 @@ class SaleList(Sequence[PositionSale], Pythonable[SaleListList], Copyable):
         """
         self._sales = []
 
+    def add_split(self, new_symbol: str, proportion: Decimal) -> "SaleList":
+        """
+        Apply a split to this list using the given *proportion*.
+        """
+        return SaleList(s.add_split(new_symbol, proportion) for s in self)
+
     def total_profit(self) -> Decimal:
         """
         Total profit of all contained sales.

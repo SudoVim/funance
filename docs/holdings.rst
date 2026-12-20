@@ -27,19 +27,127 @@ Parse, then sync
 ``holdings/account.py`` ``parse_positions`` builds a ``PositionSet``:
 
 1. The latest ``statement`` document, if one exists, seeds opening buys
-   through ``StatementParser``.
+   through ``StatementParser``. Each opening buy is dated on the
+   statement day from the filename. That row stands for shares already
+   held as of the statement. Activity files only contain trades after
+   that day. An as-of cost-basis query dated before the statement still
+   counts those opening buys. Dropping the statement for a date before
+   the statement day would treat the account as empty even though the
+   shares were already held.
 2. ``activity`` documents run after that, ordered by ``order``, then
    ``created_at``, through ``ActivityParser``. Aliases map discoverable
    symbols such as CUSIPs onto ticker symbols.
+
+``Position.add_split`` and ``Position.add_distribution`` rescale buys,
+available lots, and sale lots into the new share units. A reverse split
+or merger that changes the ticker moves the in-memory position from the
+old symbol to the new one (``PositionSet.add_split``).
 
 ``sync_positions`` writes that set. For each symbol it gets or creates a
 ``HoldingAccountPosition``, then calls ``sync_position_actions``,
 ``sync_position_sales``, ``shore_up_buy_actions``, and
 ``sync_position_generations``. It then stores ``quantity`` and
-``cost_basis``.
+``cost_basis``. Actions and sales are rewritten from the parsed
+position, so stored rows stay in the current split- and
+distribution-adjusted units. After a rename, the old symbol is absent
+from the parse and that ``HoldingAccountPosition`` is deleted, which
+drops its actions, sales, and generations. History for the renamed
+holding lives on the new symbol. An empty parse does not delete stored
+positions.
+
+Append-only action sync would skip rows dated on or before the latest
+stored date. A later split would then leave earlier buys in pre-split
+quantities beside later sells in post-split quantities.
+``shore_up_buy_actions`` and any FIFO replay of those stored rows would
+mix the two units and would not match live ``position.cost_basis``.
+Rewriting on sync keeps one unit. See ``split-adjusted-position-sync``.
 
 ``shore_up_buy_actions`` walks buys FIFO against total sale quantity and
 sets ``remaining_quantity``.
+
+``cost_basis_as_of`` FIFO-replays stored ``HoldingAccountAction`` rows
+through a date. It reads the statement date from the document filename
+in Postgres and does not open the uploaded file. HTTP serializers and
+views use this stored state. They do not reparse
+``HoldingAccountDocument`` files from disk on a request.
+
+Purpose and assumptions
+-----------------------
+
+These are the claims the synced models and helpers rely on. Challenge
+them here if the brokerage files or the product meaning change.
+
+``HoldingAccountPosition`` is the current book for one symbol in one
+account. ``quantity`` and ``cost_basis`` are the live parsed totals
+after the latest ``sync_positions``. The row is keyed by
+``ticker_symbol``. After a reverse split or merger rename, that key is
+the new symbol.
+
+``HoldingAccountAction`` is one buy or sell. After sync, ``quantity``
+and ``price`` are in the latest split- and distribution-adjusted share
+units, including trades that originally printed in older units.
+``quantity * price`` is the dollar amount of that trade and does not
+change when units are rescaled. ``remaining_quantity`` is the unsold
+remainder of a buy after FIFO against stored sale quantity.
+
+``HoldingAccountSale`` is one FIFO lot match: which buy lot a sale
+consumed, in those same current share units. Sale profit uses those
+adjusted quantities and prices.
+
+``HoldingAccountGeneration`` is a cash event on the position. Its
+``cost_basis`` is the remaining purchase cost at the event date, as
+parsed then. Later splits do not rewrite stored generations.
+
+``sync_positions`` exists so Postgres can answer later questions
+without opening uploaded files. It assumes the parsed ``PositionSet``
+is the full current book for that account. A non-empty parse that no
+longer contains a symbol means that symbol is gone, including after a
+rename. An empty parse is treated as "nothing was parsed", and stored
+positions are left alone.
+
+``cost_basis_as_of`` exists so an HTTP request can read remaining
+purchase cost as of a date from Postgres. It FIFO-replays stored
+actions. It assumes those actions are already in one share unit. It
+returns dollars, not the share count the broker showed on that past
+date. Stored historical quantities are current-unit quantities.
+
+Statement and activity assumptions:
+
+* The latest statement by ``created_at`` is the opening snapshot.
+* The statement date is the filename segment after the first hyphen,
+  as ``MMDDYYYY``. The file body is not the date source.
+* Each statement holding becomes one buy dated on that statement day.
+* That opening buy stands for shares already held on the statement
+  day, and also on earlier days. Activity files only contain trades
+  after the statement. An as-of date before the statement still
+  includes those opening buys. Dropping the statement for such a date
+  would report zero cost even though the shares were already held.
+* Any stored action dated exactly on the statement day is treated as
+  one of those opening buys when the as-of date is before the
+  statement.
+* Activity documents are applied after the statement, ordered by
+  ``order``, then ``created_at``.
+* Same-day replay applies buys before sells.
+
+Split, rename, and replay assumptions:
+
+* A split, reverse split, merger split, or distribution changes share
+  units and leaves dollar cost unchanged.
+* After that corporate action, later trades in the activity file are
+  already in the new units. Earlier in-memory lots are rescaled to
+  match.
+* A reverse split or merger rename moves the whole position to the new
+  symbol. The old symbol is not kept as a second copy of the same
+  lots.
+* FIFO is the lot matching rule for remaining cost and for
+  ``shore_up_buy_actions``.
+* ``cost_basis_as_of`` can trust Postgres only after
+  ``parse_and_sync_positions`` has written the latest documents.
+* Serializers and views read that stored state. They do not reopen
+  ``HoldingAccountDocument`` files from disk on the request. Document
+  files can be missing from a web process that still has the database,
+  and reparsing on each request would repeat statement and activity
+  work that sync already did.
 
 ``HoldingAccountGeneration`` is a cash event on a position.
 ``HoldingAccountGeneration.Event`` is ``dividend``,
@@ -160,11 +268,10 @@ What the file does not update:
   on symbol ``CASH``, not one of those rows.
 * Prices come from ``update_tickers`` (``query_info`` and
   ``query_daily``), not from this CSV.
-* Sync is per position and append-only. Actions, sales, and generations
-  dated on or before the latest stored row of that kind are skipped. A
-  new export adds later dates. A correction to an older row stays out
-  until ``reset_positions`` and a fresh parse. See
-  ``append-only-position-sync`` below.
+* Generations stay append-only by date. A generation dated on or before
+  the latest stored generation is skipped. Actions and sales are
+  rewritten from the latest parse so split-adjusted units stay
+  consistent. See ``split-adjusted-position-sync`` below.
 
 Admin and API entry points
 --------------------------
@@ -192,10 +299,14 @@ Non-obvious notes
 * ``statement-date-from-filename``. ``StatementParser.parse_positions``
   reads the statement date from the filename segment after the first
   hyphen, as ``%m%d%Y``, not from the file body.
-* ``append-only-position-sync``. Sync skips actions, sales, and
-  generations on or before the latest stored date. A re-parse does not
-  rewrite that history. ``reset_positions`` is how stored actions, sales,
-  and generations are cleared.
+  ``statement_filename_date`` uses that same filename rule and does not
+  open the file.
+* ``split-adjusted-position-sync``. Sync rewrites actions and sales from
+  the latest parse so stored rows stay in one share unit after splits,
+  reverse splits, merger splits, and distributions. A rename deletes the
+  old symbol's position. Generations stay append-only by date.
+  ``reset_positions`` still clears stored actions, sales, and
+  generations. Pattern id ``split-adjusted-position-sync``.
 * ``action-list-rejects-earlier-dates``. ``ActionList.append`` rejects an
   action dated before the previous one. ``Position.add_buy`` then returns
   ``None``. ``Position.add_sale`` returns ``None`` and an empty

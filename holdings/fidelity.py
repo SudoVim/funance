@@ -24,6 +24,19 @@ _SETTLEMENT_LABELS = frozenset({"CASH", "MARGIN"})
 _TRAILING_GROUP = re.compile(r"\s*\(([^)]*)\)\s*$")
 
 
+def statement_filename_date(document: HoldingAccountDocument) -> datetime.date:
+    """
+    Statement date from the document filename. Does not read the file body.
+    """
+    name = document.document.name or ""
+    file_str = name.split("/")[-1].split("-")[1]
+    m = re.search(r"(\d+)", file_str)
+    assert m is not None
+
+    raw_date = m.groups()[0]
+    return datetime.datetime.strptime(raw_date, "%m%d%Y").date()
+
+
 class StatementParser:
     """
     Parser for Fidelity account statements. This will effectively be used to
@@ -41,12 +54,7 @@ class StatementParser:
         """
         Parse a set of initial positions out of the document.
         """
-        file_str = self.document.document.name.split("/")[-1].split("-")[1]
-        m = re.search(r"(\d+)", file_str)
-        assert m is not None
-
-        raw_date = m.groups()[0]
-        statement_date = datetime.datetime.strptime(raw_date, "%m%d%Y").date()
+        statement_date = statement_filename_date(self.document)
 
         # Parse "normal" positions from the core account
         positions = PositionSet()

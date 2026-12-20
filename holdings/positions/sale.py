@@ -51,6 +51,19 @@ class PositionSale(Pythonable["PositionSaleDict"], Copyable):
         self.sale_date = sale_date
         self.sale_price = sale_price
 
+    def add_split(self, new_symbol: str, proportion: Decimal) -> "PositionSale":
+        """
+        Recalculate this sale after a split.
+        """
+        return PositionSale(
+            new_symbol,
+            self.quantity * proportion,
+            self.purchase_date,
+            self.purchase_price / proportion,
+            self.sale_date,
+            self.sale_price / proportion,
+        )
+
     def profit(self) -> Decimal:
         """
         Calculate the profit from this sale.

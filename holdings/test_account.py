@@ -4,6 +4,7 @@ from unittest.mock import MagicMock, call
 
 from django_helpers.tests import DHTestCase
 from holdings.account import (
+    cost_basis_as_of,
     parse_positions,
     shore_up_buy_actions,
     sync_position_actions,
@@ -81,12 +82,12 @@ class SyncPositionsTests(AccountTestCase):
         super().setUp()
 
         self.holding_account = HoldingAccountFactory()
-        self.positions = MagicMock(spec=PositionSet)
-        self.position = MagicMock(spec=Position)
-        self.position.symbol = "AAPL"
-        self.position.quantity = Decimal("4")
-        self.position.cost_basis = Decimal("123.45")
-        self.positions.values.return_value = [self.position]
+        self.position = Position(
+            "AAPL",
+            quantity=Decimal("4"),
+            cost_basis=Decimal("123.45"),
+        )
+        self.positions = PositionSet({"AAPL": self.position})
 
         self.sync_position_actions = self.patch_module(
             "sync_position_actions", autospec=True
@@ -426,4 +427,122 @@ class SyncPositionGenerationsTests(AccountTestCase):
             "event",
             "amount",
             "cost_basis",
+        )
+
+
+class SplitAdjustedSyncTests(AccountTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.holding_account = HoldingAccountFactory()
+
+    def test_distribution_rewrites_actions_in_one_share_unit(self) -> None:
+        positions = PositionSet()
+        _ = positions.add_buy(
+            "MSFT",
+            datetime.date(2026, 11, 5),
+            Decimal("10"),
+            Decimal("10"),
+        )
+        sync_positions(self.holding_account, positions)
+
+        positions.add_distribution("MSFT", Decimal("10"))
+        _ = positions.add_sale(
+            "MSFT",
+            datetime.date(2026, 11, 18),
+            Decimal("5"),
+            Decimal("6"),
+        )
+        sync_positions(self.holding_account, positions)
+
+        ha_position = self.holding_account.positions.get(ticker_symbol="MSFT")
+        buy = ha_position.actions.get(action="buy")
+        sell = ha_position.actions.get(action="sell")
+        self.assertEqual(Decimal("20"), buy.quantity)
+        self.assertEqual(Decimal("5"), buy.price)
+        self.assertEqual(Decimal("5"), sell.quantity)
+        self.assertEqual(Decimal("15"), buy.remaining_quantity)
+        self.assertEqual(positions["MSFT"].cost_basis, ha_position.cost_basis)
+        self.assertEqual(
+            positions["MSFT"].cost_basis,
+            cost_basis_as_of(
+                self.holding_account,
+                datetime.date(2026, 11, 18),
+            ),
+        )
+
+    def test_split_rewrites_stored_buys(self) -> None:
+        positions = PositionSet()
+        _ = positions.add_buy(
+            "AAPL",
+            datetime.date(2026, 3, 1),
+            Decimal("4"),
+            Decimal("100"),
+        )
+        sync_positions(self.holding_account, positions)
+
+        positions.add_split("AAPL", "AAPL", Decimal("8"))
+        sync_positions(self.holding_account, positions)
+
+        buy = self.holding_account.positions.get(ticker_symbol="AAPL").actions.get(
+            action="buy"
+        )
+        self.assertEqual(Decimal("8"), buy.quantity)
+        self.assertEqual(Decimal("50"), buy.price)
+        self.assertEqual(
+            Decimal("400"),
+            cost_basis_as_of(self.holding_account, datetime.date(2026, 3, 1)),
+        )
+
+    def test_reverse_split_rename_drops_old_symbol(self) -> None:
+        positions = PositionSet()
+        _ = positions.add_buy(
+            "OLD",
+            datetime.date(2026, 4, 1),
+            Decimal("10"),
+            Decimal("20"),
+        )
+        sync_positions(self.holding_account, positions)
+
+        positions.add_split("OLD", "NEW", Decimal("5"))
+        sync_positions(self.holding_account, positions)
+
+        self.assertFalse(
+            self.holding_account.positions.filter(ticker_symbol="OLD").exists()
+        )
+        ha_position = self.holding_account.positions.get(ticker_symbol="NEW")
+        buy = ha_position.actions.get(action="buy")
+        self.assertEqual(Decimal("5"), buy.quantity)
+        self.assertEqual(Decimal("40"), buy.price)
+        self.assertEqual(Decimal("200"), ha_position.cost_basis)
+        self.assertEqual(
+            Decimal("200"),
+            cost_basis_as_of(
+                self.holding_account,
+                datetime.date(2026, 4, 1),
+                symbols=["NEW"],
+            ),
+        )
+
+    def test_statement_opening_buy_counts_before_statement_date(self) -> None:
+        _ = HoldingAccountDocumentFactory(
+            holding_account=self.holding_account,
+            document_type=HoldingAccountDocument.DocumentType.STATEMENT,
+            document="statement-01312026-positions.csv",
+        )
+        positions = PositionSet()
+        _ = positions.add_buy(
+            "AAPL",
+            datetime.date(2026, 1, 31),
+            Decimal("4"),
+            Decimal("50"),
+        )
+        sync_positions(self.holding_account, positions)
+
+        self.assertEqual(
+            Decimal("200"),
+            cost_basis_as_of(self.holding_account, datetime.date(2026, 1, 15)),
+        )
+        self.assertEqual(
+            Decimal("200"),
+            cost_basis_as_of(self.holding_account, datetime.date(2026, 1, 31)),
         )

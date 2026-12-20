@@ -17,7 +17,10 @@ by ``purchased_on`` and consumes sale quantity from the oldest buy first.
 The result on one lot is ``remaining_quantity`` times
 (``Ticker.current_price`` minus the action's ``price``). Use ``Decimal``.
 
-That ``price`` is the purchase price the parser stored.
+That ``price`` is the purchase price stored after ``sync_positions``.
+A split, reverse split, merger split, or distribution rewrites that
+price and the lot quantity into the current share units. See
+:doc:`holdings`.
 ``HoldingAccountGeneration`` return-of-capital events do not rewrite it.
 The broker's tax basis can differ from this figure.
 
