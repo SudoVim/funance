@@ -62,6 +62,20 @@ quantities beside later sells in post-split quantities.
 mix the two units and would not match live ``position.cost_basis``.
 Rewriting on sync keeps one unit. See ``split-adjusted-position-sync``.
 
+Existing rows written by the old append-only sync are not rewritten
+automatically on deploy. After deploying this change, run
+``parse_positions`` once per holding account, from the admin action or
+``POST /api/v1/holding_accounts/{id}/parse_positions/``, so stored
+actions and sales are rewritten in split-adjusted units and any stale
+renamed-symbol positions are cleaned up.
+
+When a reverse split or merger deletes the old symbol's
+``HoldingAccountPosition``, its manual ``ticker`` foreign-key link is
+deleted with it. The new symbol's row starts with ``ticker = NULL``
+until it is relinked in Django admin. Until that relink,
+``HoldingAccount.positions_by_ticker`` and
+``funds.funds.allocate_from_position`` skip the position.
+
 ``shore_up_buy_actions`` walks buys FIFO against total sale quantity and
 sets ``remaining_quantity``.
 
@@ -138,7 +152,13 @@ Split, rename, and replay assumptions:
   match.
 * A reverse split or merger rename moves the whole position to the new
   symbol. The old symbol is not kept as a second copy of the same
-  lots.
+  lots. Deleting the old ``HoldingAccountPosition`` also deletes its
+  manual ``ticker`` link. The new symbol's row starts with
+  ``ticker = NULL`` until it is relinked in Django admin. Until then,
+  ``positions_by_ticker`` and ``allocate_from_position`` skip it.
+* Deploying this rewrite does not convert rows already stored by the
+  old append-only sync. Run ``parse_positions`` once per holding
+  account after deploy.
 * FIFO is the lot matching rule for remaining cost and for
   ``shore_up_buy_actions``.
 * ``cost_basis_as_of`` can trust Postgres only after

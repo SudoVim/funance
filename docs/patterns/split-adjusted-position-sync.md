@@ -21,6 +21,10 @@ A statement seeds opening buys dated on the statement day. Those buys stand for 
 
 Stored action quantities after sync are current-unit quantities. `cost_basis_as_of` returns remaining dollar cost, which a split does not change. It does not reconstruct the share count the broker showed on a past date. The full list of purposes and assumptions is `docs/holdings.rst` "Purpose and assumptions".
 
+Existing rows written by the old append-only sync are not rewritten automatically on deploy. After deploying this change, run `parse_positions` once per holding account (admin action or API endpoint) so stored actions and sales are rewritten in split-adjusted units and any stale renamed-symbol positions are cleaned up.
+
+When a reverse split or merger deletes the old symbol's `HoldingAccountPosition`, its manual `ticker` FK link is deleted with it, and the new symbol's row starts with `ticker = NULL` until relinked in Django admin. Until relinked, `HoldingAccount.positions_by_ticker` and `allocate_from_position` skip it.
+
 ## Seen in
 
 `holdings/account.py` `sync_positions` and `cost_basis_as_of`. `holdings/fidelity.py` `statement_filename_date`. `docs/holdings.rst`.
