@@ -1,7 +1,11 @@
+from collections.abc import Sequence
+from dataclasses import dataclass
 from decimal import Decimal
+from uuid import UUID
 
 from django.db import transaction
 
+from django_helpers.prefetch import prefetch
 from funds.funds import reset_portfolio_to_value
 from funds.models import FundVersion, FundVersionAllocation
 
@@ -40,6 +44,124 @@ def apply_version_actions(fund_version: FundVersion) -> None:
     """
     with transaction.atomic():
         _apply_version_actions(fund_version)
+
+
+@dataclass(frozen=True)
+class AllocationActionOverride:
+    """
+    Unsaved allocation action used only for a dry-run preview.
+    """
+
+    id: UUID
+    version_action: str | None = None
+    modify_shares: int | None = None
+
+
+@dataclass(frozen=True)
+class AllocationBudgetPreview:
+    id: UUID
+    ticker: str
+    budget: Decimal
+    budget_delta: Decimal
+    budget_delta_shares: Decimal
+
+
+@dataclass(frozen=True)
+class VersionActionsPreview:
+    id: UUID
+    budget: Decimal
+    budget_delta: Decimal
+    allocations: list[AllocationBudgetPreview]
+
+
+def preview_version_actions(
+    fund_version: FundVersion,
+    overrides: Sequence[AllocationActionOverride] = (),
+) -> VersionActionsPreview:
+    """
+    Project budget figures after ``apply_version_actions`` without keeping
+    the writes.
+
+    Optional *overrides* replace saved ``version_action`` and
+    ``modify_shares`` on matching allocations for this run only. The
+    apply runs inside a savepoint that is always rolled back, so preview
+    and apply share one implementation.
+    """
+    with transaction.atomic():
+        savepoint = transaction.savepoint()
+        try:
+            _overlay_allocation_actions(fund_version, overrides)
+            apply_version_actions(fund_version)
+            return _budget_preview(fund_version.pk)
+        finally:
+            transaction.savepoint_rollback(savepoint)
+
+
+def _overlay_allocation_actions(
+    fund_version: FundVersion,
+    overrides: Sequence[AllocationActionOverride],
+) -> None:
+    if not overrides:
+        return
+
+    allocations = {
+        allocation.pk: allocation
+        for allocation in FundVersionAllocation.objects.filter(version=fund_version)
+    }
+    seen: set[UUID] = set()
+    for override in overrides:
+        if override.id in seen:
+            raise ValueError(f"Duplicate allocation {override.id}.")
+        seen.add(override.id)
+        allocation = allocations.get(override.id)
+        if allocation is None:
+            raise ValueError(f"Allocation {override.id} is not on this fund version.")
+        update_fields: list[str] = []
+        if override.version_action is not None:
+            allocation.version_action = override.version_action
+            update_fields.append("version_action")
+        if override.modify_shares is not None:
+            allocation.modify_shares = override.modify_shares
+            update_fields.append("modify_shares")
+        if not update_fields:
+            raise ValueError(
+                f"Allocation {override.id} needs version_action or modify_shares."
+            )
+        update_fields.append("updated_at")
+        allocation.save(update_fields=update_fields)
+
+
+def _budget_preview(fund_version_id: UUID) -> VersionActionsPreview:
+    fund_version = (
+        FundVersion.objects.select_related(
+            "fund",
+            "portfolio_version",
+            "portfolio_version__portfolio",
+        )
+        .prefetch_related(
+            *(FundVersion.Prefetch.PositionValue | prefetch("allocations", "ticker"))
+        )
+        .get(pk=fund_version_id)
+    )
+    allocations = [
+        AllocationBudgetPreview(
+            id=allocation.pk,
+            ticker=allocation.ticker.symbol,
+            budget=allocation.budget,
+            budget_delta=allocation.budget_delta,
+            budget_delta_shares=allocation.budget_delta_shares,
+        )
+        for allocation in sorted(
+            fund_version.allocations.all(),
+            key=lambda allocation: allocation.ticker.symbol,
+        )
+    ]
+    return VersionActionsPreview(
+        id=fund_version.pk,
+        budget=fund_version.budget,
+        budget_delta=fund_version.budget_delta,
+        allocations=allocations,
+    )
 
 
 def _position_aligned_budget_delta_shares(

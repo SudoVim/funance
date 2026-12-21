@@ -28,9 +28,21 @@ Funds, from ``funds/api.py``:
 * ``fund_versions`` — list, retrieve, update. Filter with
   ``portfolio_version``, ``fund``, or ``active``. Detail ``POST``
   actions: ``apply_portfolio_share_action``, ``apply_version_actions``,
-  ``allocate_from_positions``, ``reset_portfolio_to_value``.
+  ``preview_version_actions``, ``allocate_from_positions``,
+  ``reset_portfolio_to_value``.
   ``FundVersionSerializer`` includes ``confidence_percentage`` and
   nested allocations with ``version_action`` and ``modify_shares``.
+  ``POST /api/v1/fund_versions/{id}/preview_version_actions/`` is a
+  dry run of ``apply_version_actions``. An empty body previews the
+  saved plan. The optional body is
+  ``{"allocations": [{"id": "<allocation uuid>", "version_action":
+  "BUY", "modify_shares": 10}]}``. Each allocation row needs ``id``
+  and at least one of ``version_action`` or ``modify_shares``. Rows
+  omitted from the body keep their saved actions. The response is
+  ``id``, fund ``budget``, fund ``budget_delta``, and ``allocations``
+  with ``id``, ``ticker``, ``budget``, ``budget_delta``, and
+  ``budget_delta_shares``. A closed fund version (``active=False``)
+  returns 400. Another owner's version returns 404.
 * ``fund_version_allocations`` — list, retrieve, update. Filter with
   ``version``. ``PATCH`` and ``PUT`` accept ``weekly_confidence``,
   ``monthly_confidence``, and ``quarterly_confidence`` only in
@@ -140,8 +152,8 @@ for those four properties. Related ids in request bodies use
 Purpose and assumptions
 -----------------------
 
-These are the claims the confidence-update API relies on. Challenge
-them here if the UI or the product meaning changes.
+These are the claims the HTTP API relies on. Challenge them here if
+the UI or the product meaning changes.
 
 Candles and break probabilities
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -193,6 +205,46 @@ Confidence writes
 * A closed fund version (``active=False``) is a historical snapshot.
   ``PATCH`` and ``PUT`` on its allocations return 400. Reads still
   work, including confidence history.
+
+Version-action preview
+^^^^^^^^^^^^^^^^^^^^^^
+
+``POST /api/v1/fund_versions/{id}/preview_version_actions/`` exists so
+the version page can show the budget and budget gap that
+``apply_version_actions`` would write, including the knock-on change
+to every ``FLOAT`` row, without copying that math into the client.
+
+* Preview calls ``apply_version_actions`` inside a savepoint and
+  always rolls that savepoint back. The projected figures are read
+  from the same model properties apply would leave behind:
+  ``FundVersion.budget``, ``FundVersion.budget_delta``,
+  ``FundVersionAllocation.budget``,
+  ``FundVersionAllocation.budget_delta``, and
+  ``FundVersionAllocation.budget_delta_shares``.
+* Apply does not place the brokerage order. Projected
+  ``budget_delta`` is the new budget minus live ``position_value``.
+  Position size stays the current book.
+* Preview runs ``apply_version_actions`` only. It does not run
+  ``apply_portfolio_share_action``, so a saved fund-level ``ADD`` or
+  ``REMOVE`` is not part of this projection.
+* An omitted ``allocations`` list, or an empty body, previews the
+  saved plan. A listed row overlays ``version_action`` and/or
+  ``modify_shares`` for that request only. Those proposed values are
+  not written.
+* A closed fund version is a historical snapshot. Preview returns
+  400 with ``Cannot preview version actions on a closed fund
+  version.`` Allocation updates already reject a closed version the
+  same way. ``apply_version_actions`` itself still runs on a closed
+  version; preview is stricter because the UI treats a closed
+  version as read-only.
+* Owner scoping matches the rest of ``fund_versions``. Another
+  owner's id is 404.
+* The same apply failures are 400: a missing portfolio version, or a
+  portfolio share value of zero.
+* Allocation ``id`` values must belong to this fund version, be
+  unique in the body, and name a real allocation action. An unknown
+  id, a duplicate id, or a row with neither ``version_action`` nor
+  ``modify_shares`` is 400.
 
 Confidence history
 ^^^^^^^^^^^^^^^^^^

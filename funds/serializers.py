@@ -226,6 +226,70 @@ class FundVersionAllocationHistorySerializer(serializers.ModelSerializer):
         return ended_at
 
 
+class PreviewAllocationActionSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    version_action = serializers.ChoiceField(
+        choices=FundVersionAllocation.VersionAction.choices,
+        required=False,
+    )
+    modify_shares = serializers.IntegerField(min_value=0, required=False)
+
+    @override
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if "version_action" not in attrs and "modify_shares" not in attrs:
+            raise serializers.ValidationError(
+                "Each allocation needs version_action or modify_shares."
+            )
+        return attrs
+
+
+class PreviewVersionActionsRequestSerializer(serializers.Serializer):
+    allocations = PreviewAllocationActionSerializer(many=True, required=False)
+
+    def validate_allocations(
+        self, allocations: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        ids = [row["id"] for row in allocations]
+        if len(ids) != len(set(ids)):
+            raise serializers.ValidationError("Allocation ids must be unique.")
+        return allocations
+
+
+class PreviewAllocationBudgetSerializer(serializers.Serializer):
+    id = serializers.UUIDField(read_only=True)
+    ticker = serializers.CharField(read_only=True)
+    budget = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    budget_delta = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    budget_delta_shares = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=2,
+        read_only=True,
+    )
+
+
+class PreviewVersionActionsResponseSerializer(serializers.Serializer):
+    id = serializers.UUIDField(read_only=True)
+    budget = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    budget_delta = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+    allocations = PreviewAllocationBudgetSerializer(many=True, read_only=True)
+
+
 class FundVersionSerializer(serializers.ModelSerializer):
     serializer_related_field = RelatedIdField
     fund_name = serializers.CharField(source="fund.name", read_only=True)
