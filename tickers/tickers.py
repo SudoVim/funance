@@ -8,6 +8,7 @@ from django_rq import job
 from django_rq.queues import get_scheduler
 
 from funance_data.tickers.daily import TickerDaily, TickerDailyStore
+from tickers.candle_cache import invalidate_candle_cache
 from tickers.models import Ticker
 
 _MARKET_TZ = ZoneInfo("America/New_York")
@@ -73,16 +74,19 @@ def refresh_daily_bars(ticker: Ticker, *, force: bool = False) -> None:
     store = ticker.daily
     if force:
         store.query(force=True)
+        invalidate_candle_cache(ticker)
         return
 
     latest = store.latest()
     if latest is None:
         store.query()
+        invalidate_candle_cache(ticker)
         return
 
     overlap_day = _calendar_date(latest.date)
     stored_close = latest.close
     store.query()
+    invalidate_candle_cache(ticker)
 
     # Today's stored close can still move with the session. A split that
     # lands after yesterday's bar is visible on that completed overlap.
@@ -94,6 +98,7 @@ def refresh_daily_bars(ticker: Ticker, *, force: bool = False) -> None:
         return
     if closes_diverged(stored_close, refreshed.close):
         store.query(force=True)
+        invalidate_candle_cache(ticker)
 
 
 @job("low")

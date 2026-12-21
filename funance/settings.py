@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/4.0/ref/settings/
 """
 
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -266,8 +267,21 @@ CACHES = {
         "LOCATION": redis_url(),
         # don't expire cache keys by default
         "TIMEOUT": None,
-    }
+    },
+    "candles": {
+        "BACKEND": "django_redis.cache.RedisCache",
+        "LOCATION": redis_url(),
+        "TIMEOUT": None,
+    },
 }
+
+# RQ uses the default Redis cache. CI has no Redis, so candle tests
+# keep a locmem alias instead of talking to that default cache.
+if "test" in sys.argv:
+    CACHES["candles"] = {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "funance-candle-tests",
+    }
 
 RQ_QUEUES = {
     "default": {
