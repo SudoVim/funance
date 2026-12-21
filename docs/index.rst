@@ -45,9 +45,10 @@ What to open
 * **Fund versions, confidence, or share actions.** ``funds/funds.py``,
   ``funds/confidence.py``, ``funds/version_actions.py``, and :doc:`funds`.
   Fund actions and allocation actions are different lists.
-* **The brokerage shopping list.** ``funds/shopping_list.py`` and
-  ``GET /api/v1/portfolios/{id}/shopping_list/``. Purpose and
-  assumptions are on :doc:`funds` and :doc:`api`.
+* **The brokerage shopping list.** ``funds/shopping_list.py``,
+  ``GET /api/v1/portfolios/{id}/shopping_list/``, and
+  ``PUT /api/v1/portfolios/{id}/shopping_list/checks/``. Purpose
+  and assumptions are on :doc:`funds` and :doc:`api`.
 * **A new portfolio version.** ``funds/portfolio/portfolio.py``
   ``create_new_versions``. Sale, dividend, and cost-basis figures
   for that version are ``funds/portfolio/version_figures.py``.

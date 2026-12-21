@@ -1,5 +1,6 @@
 import datetime
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.db import connection
 from django.test import TestCase
@@ -9,9 +10,10 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 
 from accounts.models import Account
 from funds.api import PortfolioViewSet
-from funds.models import Fund, FundVersion, FundVersionAllocation
+from funds.models import Fund, FundVersion, FundVersionAllocation, ShoppingListCheck
 from funds.portfolio.models import Portfolio, PortfolioVersion
-from funds.shopping_list import parse_threshold, shopping_list
+from funds.portfolio.portfolio import create_new_versions
+from funds.shopping_list import parse_threshold, save_shopping_list_check, shopping_list
 from holdings.models import HoldingAccount, HoldingAccountPosition
 from tickers.models import Ticker
 
@@ -134,6 +136,29 @@ class ShoppingListFixture(TestCase):
         return PortfolioViewSet.as_view({"get": "shopping_list"})(
             request, pk=portfolio.pk
         )
+
+    def put_check(self, body, portfolio=None, authenticate=True):
+        portfolio = portfolio or self.portfolio
+        request = self.factory.put(
+            f"/api/v1/portfolios/{portfolio.pk}/shopping_list/checks/",
+            body,
+            format="json",
+        )
+        if authenticate:
+            self.authenticate(request)
+        return PortfolioViewSet.as_view({"put": "shopping_list_checks"})(
+            request, pk=portfolio.pk
+        )
+
+    def check_body(self, **overrides):
+        body = {
+            "portfolio_version": str(self.portfolio_version.pk),
+            "ticker": "AAPL",
+            "side": "SELL",
+            "checked": True,
+        }
+        body.update(overrides)
+        return body
 
 
 class ShoppingListCalculationTests(ShoppingListFixture):
@@ -479,4 +504,228 @@ class ShoppingListAPITests(ShoppingListFixture):
             )
         self.assertEqual(200, response.status_code)
         self.assertEqual(first_count, len(captured_more))
-        self.assertLessEqual(first_count, 12)
+        self.assertLessEqual(first_count, 13)
+
+
+class ShoppingListCheckTests(ShoppingListFixture):
+    def seed_sell_and_buy(self):
+        _, version = self.add_fund("Growth")
+        self.add_allocation(version, "AAPL", 70, Decimal("200"))
+        self.add_allocation(version, "MSFT", 180, Decimal("100"))
+        self.add_position("AAPL", Decimal("15.5"))
+        return version
+
+    def test_save_check_sets_and_clears_checked_at(self):
+        ticker = Ticker.objects.create(symbol="AAPL", current_price=Decimal("200"))
+        saved = save_shopping_list_check(self.portfolio_version, ticker, "SELL", True)
+        self.assertTrue(saved["checked"])
+        self.assertIsNotNone(saved["checked_at"])
+        row = ShoppingListCheck.objects.get()
+        self.assertTrue(row.checked)
+        self.assertIsNotNone(row.checked_at)
+
+        cleared = save_shopping_list_check(
+            self.portfolio_version, ticker, "SELL", False
+        )
+        self.assertFalse(cleared["checked"])
+        self.assertIsNone(cleared["checked_at"])
+        row.refresh_from_db()
+        self.assertFalse(row.checked)
+        self.assertIsNone(row.checked_at)
+        self.assertEqual(1, ShoppingListCheck.objects.count())
+
+    def test_get_joins_saved_checks_onto_matching_side(self):
+        self.seed_sell_and_buy()
+        ticker = Ticker.objects.get(symbol="AAPL")
+        save_shopping_list_check(self.portfolio_version, ticker, "SELL", True)
+
+        payload = shopping_list(self.portfolio)
+        by_ticker = {item["ticker"]: item for item in payload["items"]}
+        self.assertTrue(by_ticker["AAPL"]["checked"])
+        self.assertFalse(by_ticker["MSFT"]["checked"])
+
+    def test_check_survives_price_and_threshold_changes_on_the_same_side(self):
+        self.seed_sell_and_buy()
+        ticker = Ticker.objects.get(symbol="AAPL")
+        save_shopping_list_check(self.portfolio_version, ticker, "SELL", True)
+
+        ticker.current_price = Decimal("100")
+        ticker.save(update_fields=["current_price"])
+        payload = shopping_list(self.portfolio, Decimal("50"))
+        aapl = next(item for item in payload["items"] if item["ticker"] == "AAPL")
+        self.assertEqual("SELL", aapl["side"])
+        self.assertTrue(aapl["checked"])
+        self.assertEqual("100.00", aapl["current_price"])
+        self.assertNotEqual(12, aapl["shares"])
+
+    def test_check_does_not_apply_to_the_opposite_side(self):
+        self.seed_sell_and_buy()
+        ticker = Ticker.objects.get(symbol="AAPL")
+        save_shopping_list_check(self.portfolio_version, ticker, "SELL", True)
+
+        HoldingAccountPosition.objects.filter(ticker_symbol="AAPL").update(
+            quantity=Decimal("0")
+        )
+        payload = shopping_list(self.portfolio)
+        aapl = next(item for item in payload["items"] if item["ticker"] == "AAPL")
+        self.assertEqual("BUY", aapl["side"])
+        self.assertFalse(aapl["checked"])
+
+    @patch("funds.portfolio.portfolio.write_version_summary.delay")
+    def test_new_active_version_starts_unchecked(self, delay):
+        self.seed_sell_and_buy()
+        ticker = Ticker.objects.get(symbol="AAPL")
+        save_shopping_list_check(self.portfolio_version, ticker, "SELL", True)
+
+        create_new_versions(self.portfolio)
+        self.portfolio.refresh_from_db()
+        payload = shopping_list(self.portfolio)
+        aapl = next(item for item in payload["items"] if item["ticker"] == "AAPL")
+        self.assertEqual("SELL", aapl["side"])
+        self.assertFalse(aapl["checked"])
+        self.assertEqual(
+            1,
+            ShoppingListCheck.objects.filter(
+                portfolio_version=self.portfolio_version,
+                checked=True,
+            ).count(),
+        )
+
+
+class ShoppingListCheckAPITests(ShoppingListFixture):
+    def seed_sell_and_buy(self):
+        _, version = self.add_fund("Growth")
+        self.add_allocation(version, "AAPL", 70, Decimal("200"))
+        self.add_allocation(version, "MSFT", 180, Decimal("100"))
+        self.add_position("AAPL", Decimal("15.5"))
+        return version
+
+    def test_unauthenticated_put_is_rejected(self):
+        self.seed_sell_and_buy()
+        response = self.put_check(self.check_body(), authenticate=False)
+        self.assertEqual(401, response.status_code)
+
+    def test_another_users_portfolio_is_404(self):
+        hidden = Portfolio.objects.create(owner=self.other, name="Hidden")
+        response = self.put_check(self.check_body(), portfolio=hidden)
+        self.assertEqual(404, response.status_code)
+
+    def test_check_and_uncheck_round_trip(self):
+        self.seed_sell_and_buy()
+        response = self.put_check(self.check_body())
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(
+            str(self.portfolio_version.pk), response.data["portfolio_version"]
+        )
+        self.assertEqual("AAPL", response.data["ticker"])
+        self.assertEqual("SELL", response.data["side"])
+        self.assertTrue(response.data["checked"])
+        self.assertIsNotNone(response.data["checked_at"])
+
+        listed = self.get_list()
+        aapl = next(item for item in listed.data["items"] if item["ticker"] == "AAPL")
+        self.assertTrue(aapl["checked"])
+        msft = next(item for item in listed.data["items"] if item["ticker"] == "MSFT")
+        self.assertFalse(msft["checked"])
+
+        response = self.put_check(self.check_body(checked=False))
+        self.assertEqual(200, response.status_code)
+        self.assertFalse(response.data["checked"])
+        self.assertIsNone(response.data["checked_at"])
+
+        listed = self.get_list()
+        aapl = next(item for item in listed.data["items"] if item["ticker"] == "AAPL")
+        self.assertFalse(aapl["checked"])
+
+    def test_lowercase_ticker_is_accepted(self):
+        self.seed_sell_and_buy()
+        response = self.put_check(self.check_body(ticker="aapl"))
+        self.assertEqual(200, response.status_code)
+        self.assertEqual("AAPL", response.data["ticker"])
+
+    def test_non_active_portfolio_version_is_400(self):
+        self.seed_sell_and_buy()
+        previous = PortfolioVersion.objects.create(
+            portfolio=self.portfolio,
+            active=False,
+            shares=10000,
+            start_cash=Decimal("0"),
+            start_value=Decimal("10000"),
+        )
+        response = self.put_check(self.check_body(portfolio_version=str(previous.pk)))
+        self.assertEqual(400, response.status_code)
+        self.assertIn("portfolio_version", response.data)
+
+        response = self.put_check(self.check_body(portfolio_version="not-a-uuid"))
+        self.assertEqual(400, response.status_code)
+        self.assertIn("portfolio_version", response.data)
+
+        body = self.check_body()
+        del body["portfolio_version"]
+        response = self.put_check(body)
+        self.assertEqual(400, response.status_code)
+        self.assertIn("portfolio_version", response.data)
+
+    def test_invalid_side_is_400(self):
+        self.seed_sell_and_buy()
+        response = self.put_check(self.check_body(side="HOLD"))
+        self.assertEqual(400, response.status_code)
+        self.assertIn("side", response.data)
+
+        body = self.check_body()
+        del body["side"]
+        response = self.put_check(body)
+        self.assertEqual(400, response.status_code)
+        self.assertIn("side", response.data)
+
+    def test_unknown_or_missing_ticker_is_400(self):
+        self.seed_sell_and_buy()
+        response = self.put_check(self.check_body(ticker="NOPE"))
+        self.assertEqual(400, response.status_code)
+        self.assertIn("ticker", response.data)
+
+        body = self.check_body()
+        del body["ticker"]
+        response = self.put_check(body)
+        self.assertEqual(400, response.status_code)
+        self.assertIn("ticker", response.data)
+
+    def test_missing_or_non_boolean_checked_is_400(self):
+        self.seed_sell_and_buy()
+        body = self.check_body()
+        del body["checked"]
+        response = self.put_check(body)
+        self.assertEqual(400, response.status_code)
+        self.assertIn("checked", response.data)
+
+        response = self.put_check(self.check_body(checked="true"))
+        self.assertEqual(400, response.status_code)
+        self.assertIn("checked", response.data)
+
+        response = self.put_check(self.check_body(checked=1))
+        self.assertEqual(400, response.status_code)
+        self.assertIn("checked", response.data)
+
+    @patch("funds.portfolio.portfolio.write_version_summary.delay")
+    def test_put_rejects_the_previous_version_after_create_new_versions(self, delay):
+        self.seed_sell_and_buy()
+        response = self.put_check(self.check_body())
+        self.assertEqual(200, response.status_code)
+
+        create_new_versions(self.portfolio)
+        self.portfolio.refresh_from_db()
+        listed = self.get_list()
+        aapl = next(item for item in listed.data["items"] if item["ticker"] == "AAPL")
+        self.assertFalse(aapl["checked"])
+
+        response = self.put_check(self.check_body())
+        self.assertEqual(400, response.status_code)
+        self.assertIn("portfolio_version", response.data)
+
+        response = self.put_check(
+            self.check_body(portfolio_version=str(self.portfolio.active_version.pk))
+        )
+        self.assertEqual(200, response.status_code)
+        listed = self.get_list()
+        aapl = next(item for item in listed.data["items"] if item["ticker"] == "AAPL")
+        self.assertTrue(aapl["checked"])

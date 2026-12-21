@@ -6,7 +6,7 @@ from rest_framework import serializers
 from typing_extensions import override
 
 from api.fields import RelatedIdField
-from funds.models import Fund, FundVersion, FundVersionAllocation
+from funds.models import Fund, FundVersion, FundVersionAllocation, ShoppingListCheck
 from funds.portfolio.models import (
     Portfolio,
     PortfolioMonth,
@@ -14,6 +14,7 @@ from funds.portfolio.models import (
     PortfolioVersion,
     PortfolioWeek,
 )
+from tickers.models import Ticker
 
 
 class SafeDecimalField(serializers.DecimalField):
@@ -241,6 +242,30 @@ class PreviewAllocationActionSerializer(serializers.Serializer):
                 "Each allocation needs version_action or modify_shares."
             )
         return attrs
+
+
+class StrictBooleanField(serializers.BooleanField):
+    @override
+    def to_internal_value(self, data: Any) -> bool:
+        if not isinstance(data, bool):
+            self.fail("invalid", input=data)
+        return data
+
+
+class ShoppingListCheckRequestSerializer(serializers.Serializer):
+    portfolio_version = serializers.UUIDField()
+    ticker = serializers.CharField()
+    side = serializers.ChoiceField(choices=ShoppingListCheck.Side.choices)
+    checked = StrictBooleanField()
+
+    def validate_ticker(self, value: str) -> Ticker:
+        symbol = value.strip()
+        if not symbol:
+            raise serializers.ValidationError("This field may not be blank.")
+        ticker = Ticker.objects.filter(symbol__iexact=symbol).first()
+        if ticker is None:
+            raise serializers.ValidationError("Unknown ticker.")
+        return ticker
 
 
 class PreviewVersionActionsRequestSerializer(serializers.Serializer):
