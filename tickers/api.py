@@ -9,7 +9,7 @@ from typing_extensions import override
 
 from tickers.candles import (
     DailyBarsUnavailable,
-    candle_chart,
+    cached_candle_chart,
     parse_limit,
     parse_period,
 )
@@ -48,7 +48,7 @@ class TickerViewSet(viewsets.GenericViewSet):
         period = parse_period(request.query_params.get("period"))
         limit = parse_limit(request.query_params.get("limit"))
         try:
-            payload = candle_chart(ticker, period=period, limit=limit)
+            payload = cached_candle_chart(ticker, period=period, limit=limit)
         except DailyBarsUnavailable as exc:
             return Response(
                 {"detail": str(exc)},

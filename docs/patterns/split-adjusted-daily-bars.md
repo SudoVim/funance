@@ -15,4 +15,4 @@ This pattern is non-obvious. `TickerDailyStore.query()` with `force=False` re-fe
 
 ## Seen in
 
-`tickers/tickers.py` `refresh_daily_bars` and `query_daily`. `python manage.py refresh_daily_bars --force` is the production backfill. Candle charts and break readings read the stored bars.
+`tickers/tickers.py` `refresh_daily_bars` and `query_daily`. `python manage.py refresh_daily_bars --force` is the production backfill. Candle charts and break readings read the stored bars. A successful refresh also invalidates the candles cache. Pattern id `candle-read-cache`.

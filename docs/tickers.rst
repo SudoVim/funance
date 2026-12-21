@@ -48,7 +48,9 @@ counts in ``tickers/luongo.py``. They do not change confidence. See
 
 ``GET /api/v1/tickers/{symbol}/candles/`` returns the same finished
 range and those shares, plus recent aggregated bars, for the
-confidence UI. See :doc:`api`.
+confidence UI. Repeat reads reuse cached daily bars and payloads
+until ``refresh_daily_bars`` invalidates that ticker. Pattern id
+``candle-read-cache``. See :doc:`api`.
 
 Purpose and assumptions
 -----------------------

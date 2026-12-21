@@ -210,10 +210,14 @@ class QueryDailySplitRefreshTests(SimpleTestCase):
             stored=_series(PRE_SPLIT_DAYS, 180.0),
             yahoo=_series(POST_SPLIT_DAYS, 60.0),
         )
-        with patch.object(
-            Ticker, "daily", new_callable=PropertyMock, return_value=store
+        with (
+            patch.object(
+                Ticker, "daily", new_callable=PropertyMock, return_value=store
+            ),
+            patch("tickers.tickers.invalidate_candle_cache") as invalidate,
         ):
             refresh_daily_bars(self.ticker, force=True)
 
         self.assertEqual([True], store.query_calls)
         self.assertEqual(60.0, store.bars[datetime.date(2026, 10, 6)])
+        invalidate.assert_called_once_with(self.ticker)

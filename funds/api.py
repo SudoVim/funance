@@ -102,10 +102,22 @@ class FundVersionViewSet(
             .select_related("fund", "portfolio_version", "portfolio_version__portfolio")
             .prefetch_related(
                 *(
-                    FundVersion.Prefetch.PositionValue
-                    | FundVersion.Prefetch.PositionPercentage
+                    FundVersion.Prefetch.PositionPercentage
+                    | FundVersion.Prefetch.PositionValue
                     | FundVersion.Prefetch.PortfolioValue
-                    | prefetch("allocations", "ticker")
+                    | FundVersion.Prefetch.PortfolioPercentage
+                    | prefetch(
+                        "portfolio_version",
+                        prefetch(
+                            "portfolio",
+                            Portfolio.Prefetch.AvailableCash,
+                        )
+                        | prefetch(
+                            "fund_versions",
+                            FundVersion.Prefetch.PositionValue
+                            | FundVersion.Prefetch.PositionPercentage,
+                        ),
+                    )
                 )
             )
             .order_by("-active", "-created_at")

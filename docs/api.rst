@@ -45,6 +45,9 @@ Funds, from ``funds/api.py``:
   with ``id``, ``ticker``, ``budget``, ``budget_delta``, and
   ``budget_delta_shares``. A closed fund version (``active=False``)
   returns 400. Another owner's version returns 404.
+  Retrieve and list prefetch this version's positions, the live
+  portfolio funds, and the linked portfolio version's fund versions
+  so those computed fields do not N+1.
 * ``fund_version_allocations`` — list, retrieve, update, delete.
   Filter with ``version``. ``PATCH`` and ``PUT`` accept
   ``weekly_confidence``, ``monthly_confidence``, and
@@ -134,7 +137,9 @@ Tickers, from ``tickers/api.py``:
   Unknown symbols are 404. Invalid ``period`` or ``limit`` is 400. A
   ticker with no stored daily bars returns 200 with empty ``bars``
   and unavailable probabilities. An Elasticsearch read failure is
-  503.
+  503. Repeat reads reuse a cached payload until
+  ``refresh_daily_bars`` invalidates that ticker. Pattern id
+  ``candle-read-cache``.
 
 Holdings, from ``holdings/api.py``:
 
@@ -206,6 +211,65 @@ probability count.
 * Symbol lookup on the candles path, and the allocation ``ticker``
   filter, match without regard to case. Dotted symbols such as
   ``BRK.B`` are valid path segments.
+
+Fund-version reads
+^^^^^^^^^^^^^^^^^^
+
+``GET /api/v1/fund_versions/{id}/`` and the matching list exist so the
+confidence UI can draw one fund version, including live position
+value, portfolio percentage, budget, and suggested portfolio shares.
+Those figures walk sibling funds. The queryset therefore prefetches
+them.
+
+* ``position_value`` needs this version's allocations and the
+  portfolio holding-account positions.
+* ``position_percentage`` needs the live portfolio total:
+  ``fund.portfolio.total_value``, which walks every fund's
+  ``active_version``. ``PortfolioValue`` stays on the queryset for
+  that walk. Dropping it without another prefetch of those live
+  funds makes retrieve slower, because the serializer still reads
+  the same properties.
+* ``suggested_portfolio_shares`` and the other suggested-share
+  fields walk ``portfolio_version.fund_versions``, each sibling's
+  allocations, and each sibling's positions. Prefetching only the
+  retrieved version leaves that walk as an N+1. The list and
+  retrieve querysets prefetch those sibling versions with the same
+  position paths the admin fund-version page already uses.
+* A closed fund version still uses live portfolio totals for
+  ``position_percentage`` and the linked portfolio version's fund
+  versions for suggested shares. Both walks are prefetched.
+* ``Portfolio.Prefetch.AvailableCash`` is included because
+  ``total_value`` adds available cash. The response shape is
+  unchanged.
+* List uses the same queryset. Query count stays bounded as the
+  page grows, instead of multiplying the N+1 by the number of
+  versions.
+
+Candle cache and invalidation
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``cached_candle_chart`` is the candles read path. Pattern id
+``candle-read-cache``.
+
+* Daily bars are cached per ticker. Weekly, monthly, and quarterly
+  reads for the same symbol share that load.
+* The finished payload is cached per ticker, period, limit, and
+  as-of date. The API as-of date is today, so a new calendar day
+  misses yesterday's unfinished bar.
+* ``refresh_daily_bars`` bumps a generation key after a successful
+  store write, including the force rewrite after a split. The next
+  candles read misses the old keys. ``query_daily`` and
+  ``python manage.py refresh_daily_bars`` both use that path.
+* Cached payloads expire after one hour even if invalidation is
+  missed. Generation keys themselves do not expire.
+* A cache read or write failure falls through to Elasticsearch and
+  the same aggregation as before. A store error is still 503 and is
+  not cached.
+* The JSON shape is unchanged: ``symbol``, ``period``, ``limit``,
+  ``bars``, ``break_levels``, and ``break_probabilities``.
+* Tests use a locmem ``candles`` cache alias. Compose and deploy
+  store that alias in Redis. The default cache stays the RQ Redis
+  cache.
 
 Confidence writes
 ^^^^^^^^^^^^^^^^^
