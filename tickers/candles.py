@@ -10,12 +10,19 @@ confidence.
 import datetime
 from collections.abc import Mapping
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 from rest_framework.exceptions import ValidationError
 
 from tickers.admin_break_note import load_daily_bars
 from tickers.break_note import range_reading
+from tickers.candle_cache import (
+    cache_get,
+    cache_set,
+    candle_cache_generation,
+    chart_cache_key,
+    daily_bars_cache_key,
+)
 from tickers.luongo import Period, aggregate_bars, completed_bars, period_key
 from tickers.models import Ticker
 
@@ -51,7 +58,22 @@ def parse_limit(raw: str | None) -> int:
     return value
 
 
-def candle_chart(
+def load_cached_daily_bars(ticker: Ticker) -> list[dict[str, Any]]:
+    """
+    Daily bars for one ticker, reused across periods until the next refresh.
+    """
+    symbol = str(ticker.symbol)
+    generation = candle_cache_generation(symbol)
+    key = daily_bars_cache_key(symbol, generation)
+    cached = cache_get(key)
+    if isinstance(cached, list):
+        return cast(list[dict[str, Any]], cached)
+    daily = load_daily_bars(ticker)
+    cache_set(key, daily)
+    return daily
+
+
+def cached_candle_chart(
     ticker: Ticker,
     *,
     period: Period,
@@ -59,13 +81,47 @@ def candle_chart(
     as_of: datetime.date | None = None,
 ) -> dict[str, Any]:
     """
+    Chart payload for the API, served from cache when the bars have not changed.
+    """
+    as_of = as_of or datetime.date.today()
+    symbol = str(ticker.symbol)
+    generation = candle_cache_generation(symbol)
+    key = chart_cache_key(symbol, generation, period, limit, as_of)
+    cached = cache_get(key)
+    if isinstance(cached, dict):
+        return cast(dict[str, Any], cached)
+    try:
+        daily = load_cached_daily_bars(ticker)
+    except Exception as exc:
+        raise DailyBarsUnavailable("Daily bars are unavailable.") from exc
+    payload = candle_chart(
+        ticker,
+        period=period,
+        limit=limit,
+        as_of=as_of,
+        daily=daily,
+    )
+    cache_set(key, payload)
+    return payload
+
+
+def candle_chart(
+    ticker: Ticker,
+    *,
+    period: Period,
+    limit: int,
+    as_of: datetime.date | None = None,
+    daily: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """
     Finished bars, the open bar, and the last finished range for one cadence.
     """
     as_of = as_of or datetime.date.today()
-    try:
-        daily = load_daily_bars(ticker)
-    except Exception as exc:
-        raise DailyBarsUnavailable("Daily bars are unavailable.") from exc
+    if daily is None:
+        try:
+            daily = load_daily_bars(ticker)
+        except Exception as exc:
+            raise DailyBarsUnavailable("Daily bars are unavailable.") from exc
 
     aggregated = aggregate_bars(daily, period) if daily else []
     finished = completed_bars(daily, period, as_of) if daily else []

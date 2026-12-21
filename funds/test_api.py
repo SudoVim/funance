@@ -362,6 +362,79 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
         other_allocation.refresh_from_db()
         self.assertEqual(1, other_allocation.weekly_confidence)
 
+    def _add_sibling_funds(self, fund_count=4, positions_per_fund=5):
+        for fund_i in range(fund_count):
+            fund = Fund.objects.create(
+                owner=self.account,
+                portfolio=self.portfolio,
+                name=f"Sleeve {fund_i}",
+            )
+            version = FundVersion.objects.create(
+                fund=fund,
+                active=True,
+                portfolio_shares=1000,
+                shares=1000,
+                portfolio_version=self.previous_version,
+            )
+            fund.active_version = version
+            fund.save(update_fields=["active_version"])
+            for pos_i in range(positions_per_fund):
+                symbol = f"S{fund_i}{pos_i}"
+                ticker = Ticker.objects.create(
+                    symbol=symbol, current_price=Decimal("12")
+                )
+                HoldingAccountPosition.objects.create(
+                    holding_account=self.holding_account,
+                    ticker=ticker,
+                    ticker_symbol=symbol,
+                    quantity=Decimal("4"),
+                    cost_basis=Decimal("40"),
+                )
+                FundVersionAllocation.objects.create(
+                    version=version,
+                    ticker=ticker,
+                    shares=50,
+                    weekly_confidence=20,
+                    monthly_confidence=30,
+                    quarterly_confidence=40,
+                )
+        HoldingAccountPosition.objects.create(
+            holding_account=self.holding_account,
+            ticker=self.ticker,
+            ticker_symbol="AAPL",
+            quantity=Decimal("10"),
+            cost_basis=Decimal("100"),
+        )
+
+    def test_retrieve_and_list_fund_versions_stay_query_bounded(self):
+        self._add_sibling_funds()
+        request = self.factory.get(f"/api/v1/fund_versions/{self.fund_version.pk}")
+        self.authenticate(request)
+        with CaptureQueriesContext(connection) as captured:
+            response = FundVersionViewSet.as_view({"get": "retrieve"})(
+                request, pk=self.fund_version.pk
+            )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual("Growth", response.data["fund_name"])
+        self.assertIn("position_percentage", response.data)
+        self.assertIn("suggested_portfolio_shares", response.data)
+        self.assertIn("confidence_percentage", response.data)
+        self.assertIn("allocations", response.data)
+        self.assertEqual("AAPL", response.data["allocations"][0]["ticker"])
+        self.assertIn("position_value", response.data["allocations"][0])
+        self.assertLessEqual(len(captured), 40)
+
+        request = self.factory.get(
+            "/api/v1/fund_versions",
+            {"portfolio_version": str(self.previous_version.pk)},
+        )
+        self.authenticate(request)
+        with CaptureQueriesContext(connection) as captured:
+            response = FundVersionViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(5, response.data["count"])
+        self.assertLessEqual(len(captured), 40)
+
     def test_list_fund_versions_for_the_portfolio_version(self):
         request = self.factory.get(
             "/api/v1/fund_versions",
