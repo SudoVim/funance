@@ -75,10 +75,22 @@ Funds, from ``funds/api.py``:
   fields.
 * ``portfolios`` — list and retrieve. Detail ``POST``:
   ``update_tickers``, ``sync_performance``, ``create_new_versions``.
-  Detail ``GET``: ``available_interest``,
+  Detail ``GET``: ``shopping_list``, ``available_interest``,
   ``funds/{fund_id}/activity``,
   ``funds/{fund_id}/tickers/{symbol}/activity``, and
   ``funds/{fund_id}/tickers/{symbol}/available_interest``.
+  ``GET /api/v1/portfolios/{id}/shopping_list/`` is the read-only
+  brokerage shopping list from ``funds/shopping_list.py``. Optional
+  query ``threshold`` is a non-negative decimal, default ``200``.
+  Invalid or negative ``threshold`` is 400. Another owner's
+  portfolio is 404. The payload has ``portfolio_id``,
+  ``portfolio_version_id``, ``threshold``, ``items``,
+  ``skipped_no_price``, and ``totals``. Each item has ``ticker``,
+  ``side``, ``shares``, ``estimated_amount``, ``current_price``,
+  ``held_quantity``, ``target_budget``, ``current_value``,
+  ``budget_delta``, ``close_out``, ``checked`` (always ``false``
+  on this read), and ``funds``. Purpose and assumptions are on
+  :doc:`funds`.
 * ``portfolio_versions``, ``portfolio_weeks``, ``portfolio_months``,
   ``portfolio_quarters`` — list and retrieve.
   ``PortfolioVersionSerializer`` nests ``fund_versions`` through
@@ -355,6 +367,49 @@ to every ``FLOAT`` row, without copying that math into the client.
   unique in the body, and name a real allocation action. An unknown
   id, a duplicate id, or a row with neither ``version_action`` nor
   ``modify_shares`` is 400.
+
+Shopping list
+^^^^^^^^^^^^^
+
+``GET /api/v1/portfolios/{id}/shopping_list/`` exists so the UI can
+show the whole-share buys and sells that would move current holdings
+toward the active allocation budgets, without opening Django admin
+and without placing the brokerage orders.
+
+* The queryset is owner-scoped. Another user's portfolio is 404.
+  The view sets ``IsAuthenticated``.
+* ``threshold`` defaults to 200. The value must be a finite
+  non-negative decimal. A blank query uses the default. A negative
+  or non-numeric value is 400.
+* The calculation reads the portfolio's active version and each
+  fund's active version. A fund version is used only when its
+  ``portfolio_version`` is that current portfolio version. A null
+  or older ``portfolio_version`` is left out. No active portfolio
+  version, or no in-scope active fund versions, returns 200 with
+  empty ``items``, empty ``skipped_no_price``, and zero totals.
+* Only tickers on an active ``FundVersionAllocation`` are listed.
+  Held brokerage tickers with no active allocation stay off the
+  list.
+* Budgets for the same ticker are summed across funds because those
+  funds share one portfolio holding. ``held_quantity`` is the raw
+  quantity sum, not ``int``-truncated ``position_shares``.
+* A missing or non-positive ``current_price`` skips the ticker into
+  ``skipped_no_price`` with ``reason`` ``missing_price``.
+* Sells come before buys so sale proceeds are listed before the
+  purchases that spend them. Within a side, larger
+  ``estimated_amount`` comes first, then ticker ascending.
+* Whole shares round toward zero. A sell is clamped to
+  ``int(held_quantity)`` so the position cannot go negative.
+  Fractional dust below one share is omitted.
+* A gap smaller than ``threshold`` is omitted, except a close-out:
+  every active allocation for that ticker is at zero budget and
+  shares are still held. Close-out bypasses the threshold and sells
+  the whole-share holding.
+* ``checked`` is ``false`` on every item. This read does not store
+  checks.
+* Money strings use two decimal places. ``held_quantity`` uses eight
+  decimal places. The loader prefetches active allocations, tickers,
+  and holding-account positions so the walk does not N+1.
 
 Confidence history
 ^^^^^^^^^^^^^^^^^^

@@ -3,7 +3,7 @@ from collections.abc import Callable
 from django.db.models import QuerySet
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -27,6 +27,9 @@ from funds.portfolio.models import (
 from funds.portfolio.performance import sync_performance
 from funds.portfolio.portfolio import create_new_versions, update_tickers
 from funds.portfolio.version_figures import attach_cost_books
+from funds.shopping_list import PREFETCH as SHOPPING_LIST_PREFETCH
+from funds.shopping_list import parse_threshold
+from funds.shopping_list import shopping_list as shopping_list_payload
 from funds.version_actions import (
     AllocationActionOverride,
     apply_portfolio_share_action,
@@ -283,18 +286,21 @@ class PortfolioViewSet(
 
     @override
     def get_queryset(self) -> QuerySet[Portfolio]:
-        return (
-            Portfolio.objects.filter(owner=self.request.user)
-            .prefetch_related(
-                *(
-                    Portfolio.Prefetch.AvailableCash
-                    | Portfolio.Prefetch.PositionValue
-                    | prefetch("holding_accounts")
-                    | prefetch("funds")
-                )
+        queryset = Portfolio.objects.filter(owner=self.request.user)
+        if self.action == "shopping_list":
+            return (
+                queryset.select_related("active_version")
+                .prefetch_related(*SHOPPING_LIST_PREFETCH)
+                .order_by("name")
             )
-            .order_by("name")
-        )
+        return queryset.prefetch_related(
+            *(
+                Portfolio.Prefetch.AvailableCash
+                | Portfolio.Prefetch.PositionValue
+                | prefetch("holding_accounts")
+                | prefetch("funds")
+            )
+        ).order_by("name")
 
     @action(detail=True, methods=["post"])
     def update_tickers(self, request: Request, pk: str | None = None) -> Response:
@@ -335,6 +341,18 @@ class PortfolioViewSet(
             context=self.get_serializer_context(),
         )
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["get"])
+    def shopping_list(self, request: Request, pk: str | None = None) -> Response:
+        """
+        Whole-share buys and sells that move holdings toward active
+        allocation budgets.
+        """
+        try:
+            threshold = parse_threshold(request.query_params.get("threshold"))
+        except ValueError as exc:
+            raise ValidationError({"threshold": str(exc)}) from None
+        return Response(shopping_list_payload(self.get_object(), threshold))
 
     @action(detail=True, methods=["get"], url_path="available_interest")
     def available_interest(self, request: Request, pk: str | None = None) -> Response:
