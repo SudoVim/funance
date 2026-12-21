@@ -28,8 +28,10 @@ from funds.portfolio.performance import sync_performance
 from funds.portfolio.portfolio import create_new_versions, update_tickers
 from funds.portfolio.version_figures import attach_cost_books
 from funds.version_actions import (
+    AllocationActionOverride,
     apply_portfolio_share_action,
     apply_version_actions,
+    preview_version_actions,
 )
 
 from .serializers import (
@@ -42,6 +44,8 @@ from .serializers import (
     PortfolioSerializer,
     PortfolioVersionSerializer,
     PortfolioWeekSerializer,
+    PreviewVersionActionsRequestSerializer,
+    PreviewVersionActionsResponseSerializer,
 )
 
 
@@ -143,6 +147,39 @@ class FundVersionViewSet(
         self, request: Request, pk: str | None = None
     ) -> Response:
         return self._apply(apply_version_actions)
+
+    @action(detail=True, methods=["post"])
+    def preview_version_actions(
+        self, request: Request, pk: str | None = None
+    ) -> Response:
+        fund_version = self.get_object()
+        if not fund_version.active:
+            return Response(
+                {
+                    "detail": (
+                        "Cannot preview version actions on a closed fund version."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        serializer = PreviewVersionActionsRequestSerializer(data=request.data)
+        _ = serializer.is_valid(raise_exception=True)
+        overrides = [
+            AllocationActionOverride(
+                id=row["id"],
+                version_action=row.get("version_action"),
+                modify_shares=row.get("modify_shares"),
+            )
+            for row in serializer.validated_data.get("allocations", [])
+        ]
+        try:
+            preview = preview_version_actions(fund_version, overrides)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        except (AssertionError, ZeroDivisionError) as exc:
+            detail = str(exc) or "Cannot preview this action."
+            return Response({"detail": detail}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(PreviewVersionActionsResponseSerializer(preview).data)
 
     @action(detail=True, methods=["post"])
     def allocate_from_positions(

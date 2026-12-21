@@ -90,7 +90,10 @@ Call sites:
   ``reset_portfolio_to_value``, ``apply_portfolio_share_action``,
   ``apply_version_actions``.
 * API, on ``FundVersionViewSet``: the same four names as ``POST`` detail
-  actions. ``allocate_from_positions`` calls
+  actions, plus ``preview_version_actions``. Preview runs
+  ``apply_version_actions`` in a rolled-back savepoint and returns the
+  projected fund and allocation budget figures. See :doc:`api`.
+  ``allocate_from_positions`` calls
   ``funds.funds.allocate_from_position``.
 
 ``funds.funds.activate`` marks one ``FundVersion`` active. New fund
