@@ -7,13 +7,16 @@ turns the gap into whole-share BUY or SELL rows. It does not place
 orders.
 """
 
+import datetime
 from collections import defaultdict
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import TypedDict
 
-from funds.models import Fund, FundVersion
-from funds.portfolio.models import Portfolio
+from django.utils import timezone
+
+from funds.models import Fund, FundVersion, ShoppingListCheck
+from funds.portfolio.models import Portfolio, PortfolioVersion
 from tickers.models import Ticker
 
 DEFAULT_THRESHOLD = Decimal("200")
@@ -68,6 +71,14 @@ class ShoppingListPayload(TypedDict):
     totals: ShoppingListTotals
 
 
+class ShoppingListCheckPayload(TypedDict):
+    portfolio_version: str
+    ticker: str
+    side: str
+    checked: bool
+    checked_at: datetime.datetime | None
+
+
 @dataclass
 class _FundBudget:
     fund_id: str
@@ -114,6 +125,7 @@ def shopping_list(
         return empty
 
     held = _held_quantities(loaded)
+    checked = _checked_keys(loaded.active_version)
     items: list[ShoppingListItem] = []
     skipped: list[SkippedTicker] = []
     sell_amount = Decimal("0")
@@ -157,7 +169,7 @@ def shopping_list(
                 "current_value": _money(current_value),
                 "budget_delta": _money(budget_delta),
                 "close_out": close_out,
-                "checked": False,
+                "checked": (symbol, side) in checked,
                 "funds": [
                     {
                         "fund_id": row.fund_id,
@@ -258,6 +270,39 @@ def _add_version_allocations(
                 budget=budget,
             )
         )
+
+
+def _checked_keys(version: PortfolioVersion) -> set[tuple[str, str]]:
+    rows = ShoppingListCheck.objects.filter(
+        portfolio_version=version,
+        checked=True,
+    ).values_list("ticker__symbol", "side")
+    return {(ticker, side) for ticker, side in rows}
+
+
+def save_shopping_list_check(
+    portfolio_version: PortfolioVersion,
+    ticker: Ticker,
+    side: str,
+    checked: bool,
+) -> ShoppingListCheckPayload:
+    checked_at = timezone.now() if checked else None
+    row, _created = ShoppingListCheck.objects.update_or_create(
+        portfolio_version=portfolio_version,
+        ticker=ticker,
+        side=side,
+        defaults={
+            "checked": checked,
+            "checked_at": checked_at,
+        },
+    )
+    return {
+        "portfolio_version": str(portfolio_version.pk),
+        "ticker": ticker.symbol,
+        "side": row.side,
+        "checked": row.checked,
+        "checked_at": row.checked_at,
+    }
 
 
 def _held_quantities(portfolio: Portfolio) -> dict[str, Decimal]:

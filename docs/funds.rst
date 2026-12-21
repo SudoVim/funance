@@ -210,9 +210,11 @@ Shopping list
 
 ``funds/shopping_list.py`` builds the brokerage shopping list for one
 portfolio. ``GET /api/v1/portfolios/{id}/shopping_list/`` returns that
-payload. The list is a read of live budgets and holdings. It does not
-place orders, and it does not write version actions. Challenge the
-claims below if the product meaning changes.
+payload. ``PUT /api/v1/portfolios/{id}/shopping_list/checks/`` stores
+whether a ticker and side are checked. The list is a read of live
+budgets and holdings. It does not place orders, and it does not write
+version actions. Challenge the claims below if the product meaning
+changes.
 
 Purpose
 ^^^^^^^
@@ -279,8 +281,46 @@ Trade size:
 * Sells are listed before buys so cash from sales is visible before
   the buys that spend it. Within each side, rows sort by
   ``estimated_amount`` descending, then by ticker ascending.
-* ``checked`` is ``false`` on every row. Persisted checks are a
-  later write path.
+* ``checked`` is joined from ``ShoppingListCheck`` rows on the
+  active portfolio version. A matching ``(ticker, side)`` with
+  ``checked=True`` is ``true``. Every other row is ``false``.
 * Money fields in the payload are quantized to two decimal places.
   ``held_quantity`` is the quantity quantized to eight decimal
   places.
+
+Saved checks
+^^^^^^^^^^^^
+
+``ShoppingListCheck`` stores whether the owner has marked one
+shopping-list row done. The write path is
+``PUT /api/v1/portfolios/{id}/shopping_list/checks/``. The row is
+keyed on ``(portfolio_version, ticker, side)``.
+
+Purpose:
+
+* The owner works the list over more than one sitting. A check
+  records that a ticker's current BUY or SELL row has been handled.
+* Keying on ``(portfolio_version, ticker, side)`` keeps the check
+  while price or share counts drift and the ticker stays on the
+  same side. The suggested share count is not part of the key.
+* A ticker that flips from SELL to BUY, or from BUY to SELL, is a
+  different row. The old side's check does not apply to the new
+  side.
+* Checks belong to one ``PortfolioVersion``. A new active version
+  starts with no checks, so last week's marks do not carry into
+  the next rebalance. Old rows stay on the closed version.
+
+Assumptions:
+
+* The write accepts only the portfolio's current
+  ``active_version``. A missing, unknown, or non-active
+  ``portfolio_version`` is 400. A closed version is a historical
+  snapshot; the live list is the active one.
+* ``side`` is ``SELL`` or ``BUY``, matching the GET payload.
+  ``ticker`` is a known ``Ticker.symbol``, matched
+  case-insensitively. ``checked`` is a JSON boolean.
+* ``update_or_create`` writes one row per
+  ``(portfolio_version, ticker, side)``. ``checked=True`` sets
+  ``checked_at`` to now. ``checked=False`` clears ``checked_at``.
+* GET loads ``checked=True`` rows for the active version in one
+  query and joins them onto the computed items.

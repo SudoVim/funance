@@ -619,3 +619,44 @@ class FundVersionAllocation(models.Model):
         if self.latest_sale is None:
             return None
         return self.latest_sale.sale_date
+
+
+class ShoppingListCheck(models.Model):
+    """
+    Saved checklist state for one ticker and side on a portfolio version.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    portfolio_version = models.ForeignKey["PortfolioVersion"](
+        "PortfolioVersion",
+        on_delete=models.CASCADE,
+        related_name="shopping_list_checks",
+    )
+    ticker = models.ForeignKey["Ticker"](
+        "tickers.Ticker",
+        on_delete=models.CASCADE,
+        related_name="shopping_list_checks",
+    )
+
+    class Side(models.TextChoices):
+        SELL = "SELL"
+        BUY = "BUY"
+
+    side = models.CharField(max_length=4, choices=Side.choices)
+    checked = models.BooleanField(default=False)
+    checked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        unique_together = (
+            "portfolio_version",
+            "ticker",
+            "side",
+        )
+
+    @override
+    def __str__(self) -> str:
+        return f"{self.ticker.symbol} {self.side}"

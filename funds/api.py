@@ -28,7 +28,7 @@ from funds.portfolio.performance import sync_performance
 from funds.portfolio.portfolio import create_new_versions, update_tickers
 from funds.portfolio.version_figures import attach_cost_books
 from funds.shopping_list import PREFETCH as SHOPPING_LIST_PREFETCH
-from funds.shopping_list import parse_threshold
+from funds.shopping_list import parse_threshold, save_shopping_list_check
 from funds.shopping_list import shopping_list as shopping_list_payload
 from funds.version_actions import (
     AllocationActionOverride,
@@ -49,6 +49,7 @@ from .serializers import (
     PortfolioWeekSerializer,
     PreviewVersionActionsRequestSerializer,
     PreviewVersionActionsResponseSerializer,
+    ShoppingListCheckRequestSerializer,
 )
 
 
@@ -353,6 +354,33 @@ class PortfolioViewSet(
         except ValueError as exc:
             raise ValidationError({"threshold": str(exc)}) from None
         return Response(shopping_list_payload(self.get_object(), threshold))
+
+    @action(detail=True, methods=["put"], url_path="shopping_list/checks")
+    def shopping_list_checks(self, request: Request, pk: str | None = None) -> Response:
+        """
+        Save whether one shopping-list ticker and side is checked.
+        """
+        portfolio = self.get_object()
+        serializer = ShoppingListCheckRequestSerializer(data=request.data)
+        _ = serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        active_version = portfolio.active_version
+        if active_version is None or data["portfolio_version"] != active_version.pk:
+            raise ValidationError(
+                {
+                    "portfolio_version": (
+                        "Must be the portfolio's current active version."
+                    )
+                }
+            )
+        return Response(
+            save_shopping_list_check(
+                active_version,
+                data["ticker"],
+                data["side"],
+                data["checked"],
+            )
+        )
 
     @action(detail=True, methods=["get"], url_path="available_interest")
     def available_interest(self, request: Request, pk: str | None = None) -> Response:

@@ -79,7 +79,8 @@ Funds, from ``funds/api.py``:
   ``funds/{fund_id}/activity``,
   ``funds/{fund_id}/tickers/{symbol}/activity``, and
   ``funds/{fund_id}/tickers/{symbol}/available_interest``.
-  ``GET /api/v1/portfolios/{id}/shopping_list/`` is the read-only
+  Detail ``PUT``: ``shopping_list/checks``.
+  ``GET /api/v1/portfolios/{id}/shopping_list/`` is the
   brokerage shopping list from ``funds/shopping_list.py``. Optional
   query ``threshold`` is a non-negative decimal, default ``200``.
   Invalid or negative ``threshold`` is 400. Another owner's
@@ -88,9 +89,9 @@ Funds, from ``funds/api.py``:
   ``skipped_no_price``, and ``totals``. Each item has ``ticker``,
   ``side``, ``shares``, ``estimated_amount``, ``current_price``,
   ``held_quantity``, ``target_budget``, ``current_value``,
-  ``budget_delta``, ``close_out``, ``checked`` (always ``false``
-  on this read), and ``funds``. Purpose and assumptions are on
-  :doc:`funds`.
+  ``budget_delta``, ``close_out``, ``checked``, and ``funds``.
+  ``PUT /api/v1/portfolios/{id}/shopping_list/checks/`` saves one
+  check. Purpose and assumptions are on :doc:`funds`.
 * ``portfolio_versions``, ``portfolio_weeks``, ``portfolio_months``,
   ``portfolio_quarters`` — list and retrieve.
   ``PortfolioVersionSerializer`` nests ``fund_versions`` through
@@ -375,6 +376,8 @@ Shopping list
 show the whole-share buys and sells that would move current holdings
 toward the active allocation budgets, without opening Django admin
 and without placing the brokerage orders.
+``PUT /api/v1/portfolios/{id}/shopping_list/checks/`` exists so the
+UI can save which of those rows the owner has marked done.
 
 * The queryset is owner-scoped. Another user's portfolio is 404.
   The view sets ``IsAuthenticated``.
@@ -405,11 +408,41 @@ and without placing the brokerage orders.
   every active allocation for that ticker is at zero budget and
   shares are still held. Close-out bypasses the threshold and sells
   the whole-share holding.
-* ``checked`` is ``false`` on every item. This read does not store
-  checks.
+* ``checked`` is joined from ``ShoppingListCheck`` rows on the
+  active portfolio version. Matching ``(ticker, side)`` rows with
+  ``checked=True`` are ``true``. Other items are ``false``. The
+  join is one query for that version.
 * Money strings use two decimal places. ``held_quantity`` uses eight
   decimal places. The loader prefetches active allocations, tickers,
   and holding-account positions so the walk does not N+1.
+
+Saved checks
+^^^^^^^^^^^^
+
+``PUT /api/v1/portfolios/{id}/shopping_list/checks/`` writes one
+``ShoppingListCheck``. The body is ``portfolio_version``, ``ticker``,
+``side``, and ``checked``. A successful write returns 200 with those
+fields and ``checked_at``.
+
+* The queryset is owner-scoped. Another user's portfolio is 404.
+  The view sets ``IsAuthenticated``.
+* ``portfolio_version`` must be the portfolio's current
+  ``active_version``. A missing, invalid, or non-active version is
+  400. Checks are for the live list. A closed version is a
+  historical snapshot, and a new active version starts unchecked
+  because rows are keyed on ``portfolio_version``.
+* ``side`` must be ``SELL`` or ``BUY``. Any other value is 400.
+* ``ticker`` must name a known ``Ticker``, matched
+  case-insensitively. A missing or unknown ticker is 400.
+* ``checked`` must be a JSON boolean. A missing or non-boolean
+  value is 400.
+* The write uses ``update_or_create`` on
+  ``(portfolio_version, ticker, side)``. ``checked=True`` sets
+  ``checked_at`` to now. ``checked=False`` returns
+  ``checked_at: null``.
+* Keying on ticker and side, not share count, keeps a check while
+  price or quantity drift leaves the ticker on the same side. A
+  flip from SELL to BUY, or the reverse, does not carry the check.
 
 Confidence history
 ^^^^^^^^^^^^^^^^^^
