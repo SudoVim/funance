@@ -5,7 +5,84 @@ import pytz
 from django_rq import job
 from django_rq.queues import get_scheduler
 
+from funance_data.tickers.daily import TickerDaily, TickerDailyStore
 from tickers.models import Ticker
+
+# Same-session closes can move by more than a typical dividend adjustment.
+# A split rewrites the overlap close by the split ratio, which is far larger.
+SPLIT_CLOSE_TOLERANCE = Decimal("0.01")
+_DAILY_SEARCH_SIZE = 10000
+
+
+def _calendar_date(value: datetime.date | datetime.datetime) -> datetime.date:
+    if isinstance(value, datetime.datetime):
+        return value.date()
+    return value
+
+
+def _positive_close(value: float) -> Decimal | None:
+    close = Decimal(str(value))
+    if close <= 0:
+        return None
+    return close
+
+
+def closes_diverged(stored_close: float, fetched_close: float) -> bool:
+    """
+    True when two closes for the same session differ by more than the
+    split tolerance. Missing or non-positive closes are not a split.
+    """
+    stored = _positive_close(stored_close)
+    fetched = _positive_close(fetched_close)
+    if stored is None or fetched is None:
+        return False
+    return abs(fetched - stored) / stored > SPLIT_CLOSE_TOLERANCE
+
+
+def _bar_on(store: TickerDailyStore, day: datetime.date) -> TickerDaily | None:
+    # Bulk writes are not searchable until the index refreshes.
+    _ = store.client.indices.refresh(index=store.get_index_name())
+    for bar in store.search(size=_DAILY_SEARCH_SIZE).hits:
+        if _calendar_date(bar.date) == day:
+            return bar
+    return None
+
+
+def refresh_daily_bars(ticker: Ticker, *, force: bool = False) -> None:
+    """
+    Refresh stored daily OHLC bars.
+
+    An incremental refresh re-fetches from the latest stored session.
+    yfinance returns split- and dividend-adjusted prices, so that overlap
+    close is rewritten when a split landed after the bars were stored.
+    A completed overlap session whose close moved beyond
+    ``SPLIT_CLOSE_TOLERANCE`` triggers a full ``force=True`` rewrite so
+    older bar ids are overwritten in the new units.
+    """
+    store = ticker.daily
+    if force:
+        store.query(force=True)
+        return
+
+    latest = store.latest()
+    if latest is None:
+        store.query()
+        return
+
+    overlap_day = _calendar_date(latest.date)
+    stored_close = latest.close
+    store.query()
+
+    # Today's stored close can still move with the session. A split that
+    # lands after yesterday's bar is visible on that completed overlap.
+    if overlap_day >= datetime.date.today():
+        return
+
+    refreshed = _bar_on(store, overlap_day)
+    if refreshed is None:
+        return
+    if closes_diverged(stored_close, refreshed.close):
+        store.query(force=True)
 
 
 @job("low")
@@ -20,11 +97,11 @@ def query_info(ticker: Ticker) -> None:
 
 
 @job("low")
-def query_daily(ticker: Ticker) -> None:
+def query_daily(ticker: Ticker, force: bool = False) -> None:
     """
     Query ticker daily prices
     """
-    ticker.daily.query()
+    refresh_daily_bars(ticker, force=force)
     _ = get_scheduler("default").enqueue_at(
         pytz.utc.localize(datetime.datetime.now()) + datetime.timedelta(seconds=5),
         update_price,
