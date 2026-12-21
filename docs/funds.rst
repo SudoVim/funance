@@ -232,6 +232,12 @@ Scope:
 * The list reads ``Portfolio.active_version`` and each fund's
   ``Fund.active_version``. A missing portfolio version, or no active
   fund versions, is an empty list with zero totals.
+* A fund's ``active_version`` is in scope only when its
+  ``portfolio_version`` is the portfolio's current
+  ``active_version``. A fund version whose ``portfolio_version`` is
+  null, or that still points at an older portfolio version, is left
+  out. Including it would treat a missing link as a zero budget and
+  could emit a close-out or a stale-budget trade.
 * Only tickers that appear on at least one active
   ``FundVersionAllocation`` are candidates. A brokerage holding with
   no active allocation is left out, including a leftover name the

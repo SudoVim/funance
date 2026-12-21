@@ -218,13 +218,22 @@ def _empty_payload(
 
 def _net_active_allocations(portfolio: Portfolio) -> dict[str, _TickerNet]:
     nets: dict[str, _TickerNet] = {}
-    funds = list(portfolio.funds.all())
-    if not any(fund.active_version is not None for fund in funds):
+    active_portfolio_version = portfolio.active_version
+    if active_portfolio_version is None:
         return nets
+    funds = list(portfolio.funds.all())
+    in_scope: list[tuple[Fund, FundVersion]] = []
     for fund in funds:
         version = fund.active_version
         if version is None:
             continue
+        linked = version.portfolio_version
+        if linked is None or linked.pk != active_portfolio_version.pk:
+            continue
+        in_scope.append((fund, version))
+    if not in_scope:
+        return nets
+    for fund, version in in_scope:
         _add_version_allocations(nets, fund, version)
     return nets
 

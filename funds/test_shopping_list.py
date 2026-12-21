@@ -171,6 +171,41 @@ class ShoppingListCalculationTests(ShoppingListFixture):
         self.assertEqual([], payload["items"])
         self.assertEqual([], payload["skipped_no_price"])
 
+    def test_excludes_fund_versions_outside_the_active_portfolio_version(self):
+        _, current = self.add_fund("Growth")
+        self.add_allocation(current, "AAPL", 70, Decimal("200"))
+        self.add_position("AAPL", Decimal("15.5"))
+
+        unlinked, unlinked_version = self.add_fund("Unlinked")
+        unlinked_version.portfolio_version = None
+        unlinked_version.save(update_fields=["portfolio_version"])
+        self.add_allocation(unlinked_version, "AAPL", 0, Decimal("200"))
+        self.add_allocation(unlinked_version, "MSFT", 180, Decimal("100"))
+
+        older = PortfolioVersion.objects.create(
+            portfolio=self.portfolio,
+            active=False,
+            shares=10000,
+            start_cash=Decimal("0"),
+            start_value=Decimal("10000"),
+        )
+        stale, stale_version = self.add_fund("Stale")
+        stale_version.portfolio_version = older
+        stale_version.save(update_fields=["portfolio_version"])
+        self.add_allocation(stale_version, "AAPL", 0, Decimal("200"))
+        self.add_allocation(stale_version, "IBM", 90, Decimal("50"))
+
+        payload = shopping_list(self.portfolio)
+        self.assertEqual(["AAPL"], [item["ticker"] for item in payload["items"]])
+        item = payload["items"][0]
+        self.assertEqual("SELL", item["side"])
+        self.assertFalse(item["close_out"])
+        self.assertEqual("700.00", item["target_budget"])
+        self.assertEqual(["Growth"], [row["fund_name"] for row in item["funds"]])
+        self.assertEqual([], payload["skipped_no_price"])
+        self.assertNotIn(str(unlinked.pk), [row["fund_id"] for row in item["funds"]])
+        self.assertNotIn(str(stale.pk), [row["fund_id"] for row in item["funds"]])
+
     def test_sells_come_before_buys_and_sort_by_amount_then_ticker(self):
         _, version = self.add_fund("Growth")
         self.add_allocation(version, "AAPL", 70, Decimal("200"))

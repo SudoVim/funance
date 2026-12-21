@@ -382,9 +382,11 @@ and without placing the brokerage orders.
   non-negative decimal. A blank query uses the default. A negative
   or non-numeric value is 400.
 * The calculation reads the portfolio's active version and each
-  fund's active version. No active portfolio version, or no active
-  fund versions, returns 200 with empty ``items``, empty
-  ``skipped_no_price``, and zero totals.
+  fund's active version. A fund version is used only when its
+  ``portfolio_version`` is that current portfolio version. A null
+  or older ``portfolio_version`` is left out. No active portfolio
+  version, or no in-scope active fund versions, returns 200 with
+  empty ``items``, empty ``skipped_no_price``, and zero totals.
 * Only tickers on an active ``FundVersionAllocation`` are listed.
   Held brokerage tickers with no active allocation stay off the
   list.
