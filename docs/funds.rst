@@ -204,3 +204,77 @@ Postgres rows:
 * ``start_cost_basis`` is null when ``started_at`` is null.
   ``cost_basis_change`` and ``value_change_ex_basis`` are null when
   start cost or ``start_value`` is missing.
+
+Shopping list
+-------------
+
+``funds/shopping_list.py`` builds the brokerage shopping list for one
+portfolio. ``GET /api/v1/portfolios/{id}/shopping_list/`` returns that
+payload. The list is a read of live budgets and holdings. It does not
+place orders, and it does not write version actions. Challenge the
+claims below if the product meaning changes.
+
+Purpose
+^^^^^^^
+
+The owner rebalances brokerage holdings toward the dollar budgets on
+the active fund versions. Each row is one ticker: sell first when the
+holding is worth more than the summed target, buy when it is worth
+less. Whole shares keep the list tradable. A close-out sells a name
+whose active allocations are all at zero budget even when the leftover
+value is small.
+
+Assumptions
+^^^^^^^^^^^
+
+Scope:
+
+* The list reads ``Portfolio.active_version`` and each fund's
+  ``Fund.active_version``. A missing portfolio version, or no active
+  fund versions, is an empty list with zero totals.
+* Only tickers that appear on at least one active
+  ``FundVersionAllocation`` are candidates. A brokerage holding with
+  no active allocation is left out, including a leftover name the
+  owner still holds.
+* ``target_budget`` is the sum of ``FundVersionAllocation.budget``
+  across those active allocations for the ticker. Two funds that
+  both allocate AAPL share one brokerage position, so their budgets
+  add and the held shares are counted once. The ``funds`` array
+  names each contributing fund and that fund's own budget, sorted
+  by fund name.
+* ``held_quantity`` is the raw ``Decimal`` sum of
+  ``HoldingAccountPosition.quantity`` across the portfolio's holding
+  accounts, matched by ``ticker_symbol``. It is not the
+  ``int``-truncated ``position_shares``. A position whose ``ticker``
+  foreign key is still null still counts.
+* ``current_price`` is ``Ticker.current_price``. A missing price, or
+  a price less than or equal to zero, skips the ticker and records
+  ``missing_price``. The list does not invent a price.
+
+Trade size:
+
+* ``current_value`` is ``held_quantity * current_price``.
+  ``budget_delta`` is ``target_budget - current_value``. A positive
+  gap is a buy. A negative gap is a sell.
+* Whole shares round toward zero: ``int(...)`` of the share count.
+  A buy of 2.9 shares becomes 2, so the estimated spend stays at or
+  under the gap. A sell uses the same truncation, then clamps to
+  ``int(held_quantity)`` so the suggested sale cannot exceed the
+  shares held and cannot drive the position negative. Fractional
+  dust below one whole share produces no row.
+* A normal rebalance is omitted when ``abs(budget_delta)`` is below
+  the request ``threshold`` (default 200). The default keeps small
+  drift off the list.
+* Close-out is ``target_budget == 0`` and ``held_quantity > 0``:
+  every active allocation for that ticker is at zero budget, and
+  shares are still held. Close-out bypasses the threshold so a
+  leftover stub still appears. It sells ``int(held_quantity)`` whole
+  shares. A close-out of fractional dust below one share is omitted.
+* Sells are listed before buys so cash from sales is visible before
+  the buys that spend it. Within each side, rows sort by
+  ``estimated_amount`` descending, then by ticker ascending.
+* ``checked`` is ``false`` on every row. Persisted checks are a
+  later write path.
+* Money fields in the payload are quantized to two decimal places.
+  ``held_quantity`` is the quantity quantized to eight decimal
+  places.
