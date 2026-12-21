@@ -45,8 +45,11 @@ distance, and the chance of closing inside the range. The allocation
 change page shows the same readings next to those confidence fields.
 The reading does not write the confidence integers. See :doc:`tickers`.
 The API write path accepts those three integers only from 0 through
-100, and rejects updates on a closed fund version. History across
-versions is ``GET /api/v1/fund_version_allocations/?fund=&ticker=``.
+100, and rejects updates and deletes on a closed fund version.
+``DELETE /api/v1/fund_version_allocations/{id}/`` removes the
+allocation and returns that row's fund ``shares`` to the unallocated
+pool. History across versions is
+``GET /api/v1/fund_version_allocations/?fund=&ticker=``.
 See :doc:`api`.
 
 Version actions

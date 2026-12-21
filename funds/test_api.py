@@ -433,6 +433,107 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
         self.assertEqual(100, response.data["monthly_confidence"])
         self.assertEqual(50, response.data["quarterly_confidence"])
 
+    def test_delete_allocation_on_an_active_version_succeeds(self):
+        request = self.factory.delete(
+            f"/api/v1/fund_version_allocations/{self.allocation.pk}"
+        )
+        self.authenticate(request)
+        response = FundVersionAllocationViewSet.as_view({"delete": "destroy"})(
+            request, pk=self.allocation.pk
+        )
+        self.assertEqual(204, response.status_code)
+        self.assertFalse(
+            FundVersionAllocation.objects.filter(pk=self.allocation.pk).exists()
+        )
+        self.assertEqual(
+            0,
+            FundVersionAllocation.objects.filter(version=self.fund_version).count(),
+        )
+
+    def test_delete_returns_shares_to_the_unallocated_pool(self):
+        other_ticker = Ticker.objects.create(symbol="MSFT", current_price=Decimal("20"))
+        remaining = FundVersionAllocation.objects.create(
+            version=self.fund_version,
+            ticker=other_ticker,
+            shares=200,
+        )
+        request = self.factory.get(f"/api/v1/fund_versions/{self.fund_version.pk}")
+        self.authenticate(request)
+        response = FundVersionViewSet.as_view({"get": "retrieve"})(
+            request, pk=self.fund_version.pk
+        )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(700, response.data["remaining_shares"])
+
+        request = self.factory.delete(
+            f"/api/v1/fund_version_allocations/{self.allocation.pk}"
+        )
+        self.authenticate(request)
+        response = FundVersionAllocationViewSet.as_view({"delete": "destroy"})(
+            request, pk=self.allocation.pk
+        )
+        self.assertEqual(204, response.status_code)
+
+        remaining.refresh_from_db()
+        self.fund_version.refresh_from_db()
+        self.assertEqual(200, remaining.shares)
+        self.assertEqual(1000, self.fund_version.shares)
+        self.assertEqual(1000, self.fund_version.portfolio_shares)
+
+        request = self.factory.get(f"/api/v1/fund_versions/{self.fund_version.pk}")
+        self.authenticate(request)
+        response = FundVersionViewSet.as_view({"get": "retrieve"})(
+            request, pk=self.fund_version.pk
+        )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(800, response.data["remaining_shares"])
+        self.assertEqual(1, len(response.data["allocations"]))
+        self.assertEqual(str(remaining.pk), response.data["allocations"][0]["id"])
+
+    def test_cannot_delete_an_allocation_on_a_closed_version(self):
+        self.fund_version.active = False
+        self.fund_version.save(update_fields=["active"])
+        request = self.factory.delete(
+            f"/api/v1/fund_version_allocations/{self.allocation.pk}"
+        )
+        self.authenticate(request)
+        response = FundVersionAllocationViewSet.as_view({"delete": "destroy"})(
+            request, pk=self.allocation.pk
+        )
+        self.assertEqual(400, response.status_code)
+        self.assertEqual(
+            "Cannot delete an allocation on a closed fund version.",
+            response.data["detail"],
+        )
+        self.assertTrue(
+            FundVersionAllocation.objects.filter(pk=self.allocation.pk).exists()
+        )
+
+    def test_cannot_delete_another_users_allocation(self):
+        other_portfolio = Portfolio.objects.create(owner=self.other, name="Hidden")
+        other_fund = Fund.objects.create(
+            owner=self.other,
+            portfolio=other_portfolio,
+            name="Hidden",
+        )
+        other_version = FundVersion.objects.create(fund=other_fund, active=True)
+        other_allocation = FundVersionAllocation.objects.create(
+            version=other_version,
+            ticker=self.ticker,
+            weekly_confidence=1,
+        )
+        request = self.factory.delete(
+            f"/api/v1/fund_version_allocations/{other_allocation.pk}"
+        )
+        self.authenticate(request)
+        response = FundVersionAllocationViewSet.as_view({"delete": "destroy"})(
+            request, pk=other_allocation.pk
+        )
+        self.assertEqual(404, response.status_code)
+        self.assertTrue(
+            FundVersionAllocation.objects.filter(pk=other_allocation.pk).exists()
+        )
+
     def test_cannot_update_an_allocation_on_a_closed_version(self):
         self.fund_version.active = False
         self.fund_version.save(update_fields=["active"])
