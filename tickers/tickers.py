@@ -1,5 +1,7 @@
 import datetime
+import math
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytz
 from django_rq import job
@@ -7,6 +9,8 @@ from django_rq.queues import get_scheduler
 
 from funance_data.tickers.daily import TickerDaily, TickerDailyStore
 from tickers.models import Ticker
+
+_MARKET_TZ = ZoneInfo("America/New_York")
 
 # Same-session closes can move by more than a typical dividend adjustment.
 # A split rewrites the overlap close by the split ratio, which is far larger.
@@ -20,7 +24,13 @@ def _calendar_date(value: datetime.date | datetime.datetime) -> datetime.date:
     return value
 
 
+def _trading_date() -> datetime.date:
+    return datetime.datetime.now(_MARKET_TZ).date()
+
+
 def _positive_close(value: float) -> Decimal | None:
+    if not math.isfinite(value):
+        return None
     close = Decimal(str(value))
     if close <= 0:
         return None
@@ -30,7 +40,8 @@ def _positive_close(value: float) -> Decimal | None:
 def closes_diverged(stored_close: float, fetched_close: float) -> bool:
     """
     True when two closes for the same session differ by more than the
-    split tolerance. Missing or non-positive closes are not a split.
+    split tolerance. Missing, non-finite, or non-positive closes are not
+    a split.
     """
     stored = _positive_close(stored_close)
     fetched = _positive_close(fetched_close)
@@ -75,7 +86,7 @@ def refresh_daily_bars(ticker: Ticker, *, force: bool = False) -> None:
 
     # Today's stored close can still move with the session. A split that
     # lands after yesterday's bar is visible on that completed overlap.
-    if overlap_day >= datetime.date.today():
+    if overlap_day >= _trading_date():
         return
 
     refreshed = _bar_on(store, overlap_day)

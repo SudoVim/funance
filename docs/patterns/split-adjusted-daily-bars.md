@@ -11,7 +11,7 @@ areas:
 
 ## Pattern
 
-This pattern is non-obvious. `TickerDailyStore.query()` with `force=False` re-fetches from `latest.date` onward and leaves older Elasticsearch bars untouched. `yfinance` `history()` defaults to `auto_adjust=True`, so those older bars keep the prices stored before a split while bars from the overlap date onward are rewritten in post-split units. `query_daily` therefore compares the stored overlap close with the rewritten close. A completed session whose close moved by more than 1% triggers `query(force=True)` so every stored bar id is overwritten. Overlap comparison does not see a split after later incremental refreshes have already moved `latest.date` past the split. Those tickers need a one-time `refresh_daily_bars --force`. The purpose and assumptions are in `docs/tickers.rst`.
+This pattern is non-obvious. `TickerDailyStore.query()` with `force=False` re-fetches from `latest.date` onward and leaves older Elasticsearch bars untouched. `yfinance` `history()` defaults to `auto_adjust=True`, so those older bars keep the prices stored before a split while bars from the overlap date onward are rewritten in post-split units. `query_daily` therefore compares the stored overlap close with the rewritten close. A completed session, dated before the New York trading date, whose close moved by more than 1% triggers `query(force=True)` so every stored bar id is overwritten. Overlap comparison does not see a split after later incremental refreshes have already moved `latest.date` past the split. Those tickers need a one-time `refresh_daily_bars --force`. The purpose and assumptions are in `docs/tickers.rst`.
 
 ## Seen in
 

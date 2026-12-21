@@ -100,6 +100,12 @@ class CloseDivergenceTests(SimpleTestCase):
         self.assertFalse(closes_diverged(180.0, 0.0))
         self.assertFalse(closes_diverged(0.0, 60.0))
 
+    def test_non_finite_close_is_not_a_split(self):
+        self.assertFalse(closes_diverged(180.0, float("nan")))
+        self.assertFalse(closes_diverged(float("nan"), 60.0))
+        self.assertFalse(closes_diverged(180.0, float("inf")))
+        self.assertFalse(closes_diverged(float("-inf"), 60.0))
+
 
 class QueryDailySplitRefreshTests(SimpleTestCase):
     def setUp(self):
@@ -186,6 +192,18 @@ class QueryDailySplitRefreshTests(SimpleTestCase):
 
         self.assertEqual([False, True], store.query_calls)
         self.assertEqual(_series(POST_SPLIT_DAYS, 60.0), store.bars)
+
+    def test_today_overlap_skips_split_detection(self):
+        today = datetime.date(2026, 12, 21)
+        store = FakeDailyStore(
+            stored={today: 180.0},
+            yahoo={today: 60.0},
+        )
+        with patch("tickers.tickers._trading_date", return_value=today):
+            self._run(store)
+
+        self.assertEqual([False], store.query_calls)
+        self.assertEqual(60.0, store.bars[today])
 
     def test_refresh_daily_bars_force_rewrites_history(self):
         store = FakeDailyStore(

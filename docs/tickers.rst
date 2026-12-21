@@ -92,9 +92,13 @@ Assumptions:
   bars. Those older bars can sit a fraction away from a later
   dividend-adjusted series until a later split or a ``--force``
   backfill.
-* Comparison runs only when the overlap date is before today. Today's
-  stored close can still move with the session, and that move is not
-  a split.
+* Comparison runs only when the overlap date is before the New York
+  trading date (``America/New_York``). That session's stored close can
+  still move with the market, and that move is not a split. A container
+  clock in UTC is not the trading date.
+* A missing, non-finite, or non-positive close is not a split. ``NaN``
+  and infinities are treated as missing so the comparison does not
+  raise.
 * No stored bars means there is no overlap. The first query already
   writes current adjusted history.
 * ``force=True`` already rewrites history, so detection does not run.
