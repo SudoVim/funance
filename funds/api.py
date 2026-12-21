@@ -165,10 +165,12 @@ class FundVersionAllocationViewSet(
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
     mixins.UpdateModelMixin,
+    mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
     """
-    Edit confidence and share actions for one fund position.
+    Edit confidence and share actions for one fund position, or remove
+    that position from an active fund version.
     """
 
     serializer_class = FundVersionAllocationSerializer
@@ -218,6 +220,16 @@ class FundVersionAllocationViewSet(
                 status=status.HTTP_400_BAD_REQUEST,
             )
         return super().update(request, *args, **kwargs)
+
+    @override
+    def destroy(self, request: Request, *args: object, **kwargs: object) -> Response:
+        allocation = self.get_object()
+        if not allocation.version.active:
+            return Response(
+                {"detail": ("Cannot delete an allocation on a closed fund version.")},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return super().destroy(request, *args, **kwargs)
 
 
 class PortfolioViewSet(

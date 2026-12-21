@@ -13,7 +13,9 @@ token auth. Settings set the authentication class and a page size of
 user set ``IsAuthenticated`` themselves.
 
 Querysets that take an owner are limited to ``request.user``. Create
-sets ``owner``. There is no delete mixin on these viewsets.
+sets ``owner``. ``fund_version_allocations`` accepts ``DELETE`` to
+remove one allocation from an active fund version. The other list
+viewsets keep list, retrieve, create, and update.
 
 Accounts, in ``accounts/api.py``:
 
@@ -34,20 +36,31 @@ Funds, from ``funds/api.py``:
   Retrieve and list prefetch this version's positions, the live
   portfolio funds, and the linked portfolio version's fund versions
   so those computed fields do not N+1.
-* ``fund_version_allocations`` — list, retrieve, update. Filter with
-  ``version``. ``PATCH`` and ``PUT`` accept ``weekly_confidence``,
-  ``monthly_confidence``, and ``quarterly_confidence`` only in
-  ``0``–``100``, and reject the write with 400 when
-  ``instance.version.active`` is false. Filter with ``fund`` and/or
-  ``ticker`` for confidence history. That list uses a lighter
-  serializer: ``id``, ``version``, ``ticker``, the three confidence
-  integers, ``version_active``, ``portfolio_version``, ``started_at``,
-  and ``ended_at``. Rows are ordered by the linked portfolio version's
-  ``started_at``, then the fund version's ``created_at``, then the
-  allocation's ``created_at``. That path does not prefetch holding
-  accounts. ``GET /api/v1/fund_version_allocations/?version=`` keeps
-  the existing allocation serializer, including live position and
-  budget fields.
+* ``fund_version_allocations`` — list, retrieve, update, delete.
+  Filter with ``version``. ``PATCH`` and ``PUT`` accept
+  ``weekly_confidence``, ``monthly_confidence``, and
+  ``quarterly_confidence`` only in ``0``–``100``, and reject the
+  write with 400 when ``instance.version.active`` is false.
+  ``DELETE /api/v1/fund_version_allocations/{id}/`` removes that
+  allocation from an active fund version and returns 204. A closed
+  fund version (``active=False``) rejects the delete with 400 and
+  ``Cannot delete an allocation on a closed fund version.`` Another
+  owner's allocation is 404. Deleting the row leaves that row's
+  fund ``shares`` in the unallocated pool: ``remaining_shares`` is
+  ``FundVersion.shares`` minus the sum of remaining allocation
+  ``shares``, so it rises by the deleted row's ``shares``. Other
+  allocations keep their stored ``shares``. ``apply_version_actions``
+  later hands that pool to remaining ``FLOAT`` names. Filter with
+  ``fund`` and/or ``ticker`` for confidence history. That list uses a
+  lighter serializer: ``id``, ``version``, ``ticker``, the three
+  confidence integers, ``version_active``, ``portfolio_version``,
+  ``started_at``, and ``ended_at``. Rows are ordered by the linked
+  portfolio version's ``started_at``, then the fund version's
+  ``created_at``, then the allocation's ``created_at``. That path
+  does not prefetch holding accounts.
+  ``GET /api/v1/fund_version_allocations/?version=`` keeps the
+  existing allocation serializer, including live position and budget
+  fields.
 * ``portfolios`` — list and retrieve. Detail ``POST``:
   ``update_tickers``, ``sync_performance``, ``create_new_versions``.
   Detail ``GET``: ``available_interest``,
@@ -255,8 +268,41 @@ Confidence writes
   ``PositiveIntegerField``; this change does not add a database
   check constraint or a migration.
 * A closed fund version (``active=False``) is a historical snapshot.
-  ``PATCH`` and ``PUT`` on its allocations return 400. Reads still
-  work, including confidence history.
+  ``PATCH`` and ``PUT`` on its allocations return 400. ``DELETE`` on
+  its allocations also returns 400. Reads still work, including
+  confidence history.
+
+Removing a position
+^^^^^^^^^^^^^^^^^^^
+
+``DELETE /api/v1/fund_version_allocations/{id}/`` exists so the UI can
+drop a ticker from an active fund version without opening Django
+admin. The row is the allocation. The brokerage holding stays on the
+holding account.
+
+* The queryset already filters ``version__fund__owner=request.user``.
+  Another user's allocation is 404, the same as ``PATCH``.
+* A closed fund version is a historical snapshot. ``DELETE`` returns
+  400 with ``Cannot delete an allocation on a closed fund version.``
+  The closed-version guard is ``version.active``, matching ``PATCH``
+  and ``PUT``.
+* Deleting the allocation does not change ``FundVersion.shares`` or
+  ``portfolio_shares``. It does not place a brokerage order, and it
+  does not rewrite the remaining allocations' ``shares``.
+* ``remaining_shares`` is ``fund_version.shares`` minus the sum of
+  allocation ``shares``. Removing the row takes that row's ``shares``
+  out of the sum, so those shares return to the unallocated pool
+  and stay there until a later apply or allocate rewrite.
+* ``apply_version_actions`` hands the unallocated pool to remaining
+  ``FLOAT`` rows, in proportion to position value. If every remaining
+  allocation is an explicit action, the pool stays unallocated until
+  a later apply or an ``allocate_from_positions`` rewrite.
+* ``create_new_versions`` copies the allocations that still exist.
+  A ticker removed from the active version is absent from the next
+  version.
+* Fund ``position_value``, cost basis, and confidence walk the
+  remaining allocations. The removed ticker drops out of those live
+  figures even while the brokerage account still holds it.
 
 Confidence history
 ^^^^^^^^^^^^^^^^^^
