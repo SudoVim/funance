@@ -252,9 +252,13 @@ Scope:
   by fund name.
 * ``held_quantity`` is the raw ``Decimal`` sum of
   ``HoldingAccountPosition.quantity`` across the portfolio's holding
-  accounts, matched by ``ticker_symbol``. It is not the
-  ``int``-truncated ``position_shares``. A position whose ``ticker``
-  foreign key is still null still counts.
+  accounts. A position with a ``ticker`` foreign key is matched by
+  ``Ticker.symbol``, the same key as the allocation. The brokerage
+  ``ticker_symbol`` can be a different string, as with ``PBRA`` linked
+  to ``PBR-A`` and ``BTC`` linked to ``BTC-USD``. A position whose
+  ``ticker`` foreign key is still null is matched by ``ticker_symbol``.
+  The quantity is the raw sum, including fractions. ``position_shares``
+  truncates that quantity to an integer.
 * ``current_price`` is ``Ticker.current_price``. A missing price, or
   a price less than or equal to zero, skips the ticker and records
   ``missing_price``. The list does not invent a price.
