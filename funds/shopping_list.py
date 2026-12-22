@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from funds.models import Fund, FundVersion, ShoppingListCheck
 from funds.portfolio.models import Portfolio, PortfolioVersion
+from holdings.models import HoldingAccountPosition
 from tickers.models import Ticker
 
 DEFAULT_THRESHOLD = Decimal("200")
@@ -26,7 +27,7 @@ QUANTITY = Decimal("0.00000001")
 PREFETCH: tuple[str, ...] = (
     "funds__active_version__portfolio_version__portfolio",
     "funds__active_version__allocations__ticker",
-    "holding_accounts__positions",
+    "holding_accounts__positions__ticker",
 )
 
 
@@ -305,13 +306,19 @@ def save_shopping_list_check(
     }
 
 
+def _held_symbol(position: HoldingAccountPosition) -> str:
+    if position.ticker is not None:
+        return position.ticker.symbol
+    return position.ticker_symbol
+
+
 def _held_quantities(portfolio: Portfolio) -> dict[str, Decimal]:
     held: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
     for account in portfolio.holding_accounts.all():
         for position in account.positions.all():
             if position.quantity is None:
                 continue
-            held[position.ticker_symbol] += position.quantity
+            held[_held_symbol(position)] += position.quantity
     return held
 
 

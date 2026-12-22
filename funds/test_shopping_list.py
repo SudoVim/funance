@@ -116,12 +116,13 @@ class ShoppingListFixture(TestCase):
         *,
         account: HoldingAccount | None = None,
         link_ticker: bool = True,
+        ticker_symbol: str | None = None,
     ) -> HoldingAccountPosition:
         ticker = Ticker.objects.filter(symbol=symbol).first() if link_ticker else None
         return HoldingAccountPosition.objects.create(
             holding_account=account or self.holding_account,
             ticker=ticker,
-            ticker_symbol=symbol,
+            ticker_symbol=ticker_symbol or symbol,
             quantity=quantity,
             cost_basis=Decimal("1"),
         )
@@ -378,6 +379,29 @@ class ShoppingListCalculationTests(ShoppingListFixture):
         payload = shopping_list(self.portfolio)
         self.assertEqual("15.50000000", payload["items"][0]["held_quantity"])
         self.assertEqual(12, payload["items"][0]["shares"])
+
+    def test_held_quantity_matches_linked_ticker_when_brokerage_symbol_differs(self):
+        _, version = self.add_fund("Dividends")
+        self.add_allocation(version, "PBR-A", 230, Decimal("14.73"))
+        self.add_position("PBR-A", Decimal("605"), ticker_symbol="PBRA")
+        payload = shopping_list(self.portfolio, threshold=Decimal("0"))
+        item = payload["items"][0]
+        self.assertEqual("PBR-A", item["ticker"])
+        self.assertEqual("605.00000000", item["held_quantity"])
+        self.assertEqual("8911.65", item["current_value"])
+
+    def test_held_quantity_matches_btc_usd_when_position_symbol_is_btc(self):
+        _, version = self.add_fund("Crypto")
+        self.add_allocation(version, "BTC-USD", 1000, Decimal("40000"))
+        self.add_position(
+            "BTC-USD",
+            Decimal("2.10811385"),
+            ticker_symbol="BTC",
+        )
+        payload = shopping_list(self.portfolio, threshold=Decimal("0"))
+        item = payload["items"][0]
+        self.assertEqual("BTC-USD", item["ticker"])
+        self.assertEqual("2.10811385", item["held_quantity"])
 
     def test_missing_or_zero_price_is_skipped(self):
         _, version = self.add_fund("Growth")
