@@ -11,7 +11,9 @@ client lives in ``SudoVim/funance-ui``; coordination notes call out which slices
 need no Django work.
 
 Terminology for shares is in :doc:`../funds` (pattern id
-``shares-are-allocation-units``):
+``shares-are-allocation-units``, documented inline there; a matching
+``docs/patterns/shares-are-allocation-units.md`` note does not exist yet—same as
+``fund-serializer-version-properties``).
 
 * ``FundVersion.shares`` — total fund allocation units available to split across
   tickers (default 1000).
@@ -60,7 +62,8 @@ Summary table
    * - 6
      - Commit (lock) portfolio version
      - Missing
-     - ``active`` closes history; no explicit lock; fund version still writable.
+     - Active version still writable via allocations/fund PATCH and apply POSTs;
+       no ``committed_at`` lock.
    * - 7
      - Ticker shares in a fund
      - Partial
@@ -125,8 +128,14 @@ Current codebase (verified)
   or after the **assumed sale session date**, matched on **ticker symbol**; app
   does not persist wash-sale outcomes today.
 * **API:** No endpoint or serializer field computes recency or wash proximity.
-  ``GET .../funds/{fund_id}/activity`` returns **lifetime aggregates** only
-  (``funds/portfolio/fund_activity.py``), not dated events.
+  ``GET /api/v1/portfolios/{portfolio_id}/funds/{fund_id}/activity`` returns
+  **lifetime aggregates** only (``funds/portfolio/fund_activity.py``,
+  ``funds/api.py``), not dated events.
+* **Product wording:** Michael asked for trades within the **last** 30 days.
+  :doc:`../sale-review` uses **±30 calendar days around an assumed sale session
+  date** (the Monday the order would go out), not "backward from today" alone.
+  Defaulting ``as_of=today`` in an API is **not** the same as last-30-days-only;
+  the UI should pass the planned sale session date when warning on a sell.
 * **Version actions:** Allocation ``version_action`` / ``modify_shares`` are
   plans; they do not substitute for synced brokerage dates.
 
@@ -139,15 +148,24 @@ Proposed backend PR — wash-window flags for trading UI
   holding accounts falls in ``[as_of - 30 days, as_of + 30 days]`` (inclusive
   calendar dates, matching :doc:`../sale-review`).
 * **Suggested shape:** ``GET /api/v1/portfolios/{id}/tickers/{symbol}/trade_window/``
-  with optional query ``as_of=YYYY-MM-DD``, response e.g.
+  with optional query ``as_of=YYYY-MM-DD`` (sale session date, not implicit
+  "today means last 30 days"). Response e.g.
   ``{"symbol", "as_of", "window_days": 30, "has_buy_in_window", "has_sell_in_window",
   "events": [{"kind": "buy"|"sell", "date", "quantity", "price"}]}`` capped
-  (e.g. last 20 events in window) for UI snippets.
-* **Files:** New module e.g. ``holdings/trade_window.py``, ``holdings/api.py``
-  (or ``funds/api.py`` if scoped under portfolio), tests in
+  (e.g. last 20 events in window) for UI snippets. Optional query
+  ``direction=symmetric|backward`` if the product wants backward-only banners
+  without changing the sale-review method.
+* **Files:** New module e.g. ``holdings/trade_window.py``, ``funds/api.py``
+  (nested under ``PortfolioViewSet``, like ``fund_activity``), tests in
   ``holdings/test_trade_window.py`` or ``funds/test_api.py``, ``docs/api.rst``.
+* **Design:** Resolve symbols through ``HoldingAccountSymbolRename`` (pattern id
+  ``symbol-rename-mapping``) so warnings match ticker labels the UI shows after
+  reverse splits or mergers. For sells, ``HoldingAccountAction`` rows use
+  ``purchased_on`` even when ``action=sell``; ``HoldingAccountSale`` rows use
+  ``sale_date``. Document which source wins and how to dedupe against sync from
+  ``holdings/account.py``—spike against real parse output, not factory rows only.
 * **Tests:** Buy only inside window; sale date inside window; symbol on another
-  ticker ignored; owner scoping 404; empty portfolio accounts.
+  ticker ignored; rename chain; owner scoping 404; empty portfolio accounts.
 * **funance-ui:** Display banner on sell/confidence trade flows; pass Monday
   session date when the user schedules a trade (see sale-review scheduling).
 
@@ -183,32 +201,38 @@ Current codebase (verified)
 * **API — available interest:** ``GET /api/v1/portfolios/{id}/available_interest``
   and per-ticker variants return one ``available_interest`` rate from open lots
   (``funds/portfolio/available_interest.py``), not per-lot detail.
-* **API — fund activity:** ``fund_activity`` returns portfolio-level aggregates,
-  not a row-level ledger.
+* **API — fund activity:**
+  ``GET /api/v1/portfolios/{portfolio_id}/funds/{fund_id}/activity`` returns
+  portfolio-level aggregates, not a row-level ledger.
+* **List filters today:** ``holding_account_positions`` list accepts
+  ``holding_account`` and ``open=true`` only—**no** ``ticker`` or ``portfolio``
+  filter (``holdings/api.py``). The queryset prefetches ``actions``, ``sales``,
+  and ``generations``, but the serializer does not expose them.
 
 Proposed backend PR — position ledger read API
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-* **Scope:** Owner-scoped read endpoints (list + retrieve optional):
+* **Scope:** Owner-scoped ``@action(detail=True, methods=["get"])`` routes on
+  ``HoldingAccountPositionViewSet`` (same owner scoping as retrieve), with
+  pagination on actions and sales:
 
-  * ``GET /api/v1/holding_account_positions/{id}/actions/``
-  * ``GET /api/v1/holding_account_positions/{id}/sales/``
-  * ``GET /api/v1/holding_account_positions/{id}/generations/``
-  * ``GET /api/v1/holding_account_positions/{id}/available_lots/`` — open buys
-    (date, remaining_quantity, price) from synced ``remaining_quantity``.
+  * ``.../holding_account_positions/{id}/actions/``
+  * ``.../holding_account_positions/{id}/sales/``
+  * ``.../holding_account_positions/{id}/generations/`` (cap page size if noisy)
+  * ``.../holding_account_positions/{id}/available_lots/`` — open buys from
+    synced ``remaining_quantity``.
 
-  Alternatively one enriched retrieve on ``holding_account_positions`` with
-  nested arrays (heavier payloads; prefer separate routes for pagination).
+  Add list filters ``?ticker=`` (case-insensitive symbol) and optionally
+  ``?portfolio=`` so the UI can find position ids without scanning every
+  account. Prefer actions over one enriched retrieve with nested arrays.
 
 * **Files:** ``holdings/serializers.py``, ``holdings/api.py``, migrations **not**
   required, ``holdings/test_api.py``, ``docs/api.rst``, ``docs/holdings.rst``
   (purpose paragraph).
 * **Tests:** Owner 404; ordering matches model ``Meta.ordering``; available lots
-  exclude zero ``remaining_quantity``.
-* **funance-ui:** Position detail drawer; link from fund allocation row via
-  ``position_shares`` + ticker → find position(s) on
-  ``holding_account_positions?ticker=`` (may need filter by ticker on list —
-  **verify:** ``holdings/api.py`` list filters today).
+  exclude zero ``remaining_quantity``; ``?ticker=`` filter.
+* **funance-ui:** Position detail drawer; resolve positions via new list filters
+  from fund allocation ticker + portfolio context.
 
 Assumptions
 ^^^^^^^^^^^
@@ -265,6 +289,10 @@ Current codebase (verified)
   ``portfolio_version``, ``started_at``, ``ended_at``, ``version_active``
   (``funds/api.py`` ``_allocation_history_request``, ``docs/api.rst`` "Confidence
   history"). Chronological order by portfolio version ``started_at``.
+  **Implementers:** ``_allocation_history_request`` is true when **either**
+  ``fund`` **or** ``ticker`` is present (OR). The intended history contract is
+  **both** query params together; ``?ticker=`` alone is not the supported chart
+  path (see ``test_confidence_history_filters_by_fund_and_ticker``).
 * **Parent chain:** ``FundVersion.parent`` links version snapshots
   (``funds/models.py``); not exposed as "previous confidence" on retrieve.
 * **Portfolio version nest:** ``PortfolioFundVersionSerializer`` / allocations
@@ -286,9 +314,14 @@ Proposed backend PR — confidence deltas vs prior snapshot
 Recommend **Option A** for the active editing screen; document Option B as
 optional client-side from existing history.
 
+* **N+1 / payload shape:** ``FundVersionAllocationSerializer`` is nested under
+  ``fund_versions`` (including ``portfolio_versions``). Parent lookups for
+  Option A must use ``select_related("version__parent")`` and prefetch parent
+  allocations by ticker, **or** a dedicated "active editing" embed serializer so
+  ``portfolio_versions`` retrieve does not pay per-allocation parent queries.
 * **Files:** ``funds/serializers.py`` or ``funds/confidence_history.py`` helper,
-  ``funds/test_api.py``, ``docs/api.rst``. Fund-level rollup deltas can mirror
-  allocation math in a follow-up slice.
+  ``funds/api.py`` queryset prefetch, ``funds/test_api.py``, ``docs/api.rst``.
+  Fund-level rollup deltas can mirror allocation math in a follow-up slice.
 * **Tests:** Parent version with lower confidence → positive delta; new ticker in
   version → null previous; closed version read-only unchanged.
 * **funance-ui:** Show ± next to sliders on fund version page; use history API
@@ -326,35 +359,43 @@ Current codebase (verified)
   (``funds/api.py``).
 * **Shopping list checks:** PUT requires the portfolio's active version
   (``funds/api.py`` ``shopping_list_checks``).
-* **No** ``committed``, ``locked_at``, or ``locked_by`` column on
-  ``PortfolioVersion``.
+* **Apply POSTs:** ``apply_portfolio_share_action``, ``apply_version_actions``,
+  ``allocate_from_positions``, and ``reset_portfolio_to_value`` do not check
+  ``fund_version.active`` (only ``preview_version_actions`` rejects closed
+  versions). A committed active portfolio version would still be mutable through
+  those paths without new guards.
+* **No** ``committed_at`` or ``locked_by`` column on ``PortfolioVersion`` today.
 
 Proposed backend PR — portfolio version commit flag and write guards
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 * **Scope:**
 
-  1. Migration: ``PortfolioVersion.committed_at`` (``DateTimeField``, null) and
-     ``committed`` boolean (or infer committed from non-null timestamp).
-  2. ``POST /api/v1/portfolio_versions/{id}/commit/`` — sets commit fields when
+  1. Migration: ``PortfolioVersion.committed_at`` (``DateTimeField``, null).
+     Treat committed as ``committed_at is not None`` (no parallel boolean).
+  2. ``POST /api/v1/portfolio_versions/{id}/commit/`` — sets ``committed_at`` when
      version is ``portfolio.active_version``; idempotent if already committed.
-  3. Reject writes that mutate planning state when the **portfolio's active
-     portfolio version** is committed:
+  3. Central helper e.g. ``planning_writes_allowed(portfolio)`` (false when active
+     version has ``committed_at``) used by:
 
-     * allocation PATCH/DELETE (extend guard beyond ``version.active``),
-     * fund version PATCH and apply/preview actions,
+     * allocation PATCH/DELETE,
+     * fund version PATCH,
+     * fund version POST: ``apply_portfolio_share_action``,
+       ``apply_version_actions``, ``allocate_from_positions``,
+       ``reset_portfolio_to_value``, and ``preview_version_actions``,
      * shopping list check PUT.
 
   4. Admin: optional ``commit_version`` change action mirroring API.
 
 * **Files:** ``funds/portfolio/models.py``, migration, ``funds/api.py``,
   ``funds/portfolio/portfolio.py`` (helper), ``funds/portfolio/admin.py``,
-  tests, ``docs/api.rst``, ``docs/funds.rst`` or :doc:`../portfolio`.
+  tests, ``docs/api.rst``, :doc:`../funds`, :doc:`../portfolio`.
 
-* **Tests:** Commit blocks allocation patch; uncommitted active version still
-  writable; ``create_new_versions`` either forbidden while committed or auto-unblocks
-  only via new version (**product choice** — assume commit does not block
-  ``create_new_versions``; new version starts uncommitted).
+* **Tests:** Commit blocks allocation patch and apply POST; uncommitted active
+  version still writable. ``create_new_versions`` is **not** blocked by commit
+  (assume rolling forward is always allowed); the **new** active portfolio
+  version starts with ``committed_at=null``. Whether commit on the outgoing
+  version is required before create is a product choice (open question below).
 
 * **funance-ui:** Commit button on portfolio version header; show read-only state.
 
@@ -415,12 +456,16 @@ Recommended PR order
 2. **Fund list shares** (item 1) — smallest serializer change.
 3. **Position ledger API** (item 3) — unblocks multiple UI panels.
 4. **Trade window warnings** (item 2) — independent module.
-5. **Confidence deltas** (item 5) — serializer helper.
-6. **Portfolio commit** (item 6) — migration + write guards.
-7. **Portfolio version allocation shares** (item 7) — only if UI confirms it
-   relies on ``portfolio_versions`` nest only.
+5. **Portfolio commit** (item 6) — migration + shared ``planning_writes_allowed``
+   guards (before confidence deltas if commit freezes the editing screen).
+6. **Confidence deltas** (item 5) — serializer helper with prefetch care.
+7. **Portfolio version allocation shares** (item 7) — only after funance-ui
+   endpoint audit; extend ``portfolio_versions`` nest if needed.
 
 Item 4 stays in **funance-ui** only.
+
+When implementation slices land, update :doc:`../api` and the area page in the
+same change as behavior (``AGENTS.md`` / :doc:`../conventions`).
 
 Cross-repo checklist for ``SudoVim/funance-ui``
 -----------------------------------------------
@@ -442,3 +487,7 @@ Open questions (challenge here)
    ``started_at``.
 5. Item 7: which screen lacks data — fund version editor, portfolio timeline, or
    fund list?
+6. Trade window: symmetric ±30 around ``as_of`` vs backward-only "last 30 days"
+   for banners.
+7. Commit: must the outgoing portfolio version be committed before
+   ``create_new_versions``?
