@@ -26,6 +26,12 @@ gitignored. Agents should read the ``.rst`` sources.
    tickers
    api
 
+.. toctree::
+   :maxdepth: 1
+   :caption: Planning
+
+   planning/dec-27-2026-ui-improvements-gap-analysis
+
 What to open
 ------------
 
