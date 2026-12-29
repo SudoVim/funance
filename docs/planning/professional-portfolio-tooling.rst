@@ -18,16 +18,20 @@ highest-value work into small backend pull requests. The React client is
 This document complements :doc:`dec-27-2026-ui-improvements-gap-analysis` and
 defers implementation items already scoped there (trade-window API, portfolio
 commit, position ledger API). It pairs with :doc:`fund-templates-report`: templates
-address *how target weights are set* (benchmark replication and filters), while
-this report addresses *how far live holdings drift from those targets*, tax and
-risk governance, and pre-trade controls.
+set **template target** weights (``target_shares``), **DCA glide** moves **planning**
+allocation ``shares`` toward those targets slowly, and this report covers analytics
+and controls across **three layers** — template targets, planning budgets
+(``shares`` / ``budget``), and live brokerage holdings — plus tax and risk
+governance.
 
 Terminology for allocation versus brokerage shares is in :doc:`../funds` (pattern
 id ``shares-are-allocation-units``). Open-lot and wash-window definitions used
 for tax-aware tooling match :doc:`../sale-review`.
 
-Verified on branch ``cursor/fund-templates-report-8196`` (stacked on PR #162) by
-code inspection against ``master``-era modules (not a running deploy).
+Verified after merging ``cursor/fund-templates-report-8196`` (PR #162,
+``fund-templates-report`` locked decisions) by code inspection (not a running
+deploy). ``target_shares`` and ``advance_fund_template_dca`` are **proposed** in
+that report, not implemented on ``master`` yet.
 
 Executive summary
 -----------------
@@ -43,28 +47,45 @@ and generation profit (``funds/portfolio/performance.py``), daily OHLC in
 Elasticsearch (``TickerDailyStore`` via ``Ticker.daily``), and a documented
 **sale-review** method including long-term lot tests and ±30-day wash windows.
 
-**Gaps vs professional practice.** There is no stored **target weight** or
-**tolerance band** model independent of implicit budgets; no **drift** or
-**tracking-error** preview before ``create_new_versions`` or shopping-list
-execution; no **lot-selection policy** beyond FIFO replay; no persisted **wash-sale
-lockout** or **tax budget**; no **concentration** or **risk** metrics (beta,
-volatility, drawdown); no structured **investment thesis** or **decision journal**
-in Postgres; no unified **pre-trade validator**; and limited **data-integrity**
-surfacing beyond skipped tickers with missing prices on the shopping list.
+**Gaps vs professional practice.** On ``master`` there is no separate **template
+target** column (``target_shares`` is proposed in :doc:`fund-templates-report`);
+planning weights and brokerage weights can diverge with no **multi-layer drift**
+report; no **tolerance band** model; no **tracking-error** preview before
+``create_new_versions`` or shopping-list execution; no **lot-selection policy**
+beyond FIFO replay; no persisted **wash-sale lockout** or **tax budget**; no
+**concentration** or **risk** metrics (beta, volatility, drawdown); no structured
+**investment thesis** or **decision journal** in Postgres; no unified
+**pre-trade validator**; and limited **data-integrity** surfacing beyond skipped
+tickers with missing prices on the shopping list.
 
 **Recommendation.** Introduce read-mostly **analytics and policy preview** layers
-first (drift bands, concentration warnings, turnover estimator, pre-trade
-validator) that consume existing models, then add **persisted policy** (bands,
-caps, tax budget) and **lot-selection simulation** in small PRs. Keep brokerage
-order placement out of scope; funance remains planning and reconciliation.
+first (drift versus planning, versus template targets, and holdings; concentration
+warnings; turnover estimator; pre-trade validator) that consume existing models and
+the template design, then add **persisted policy** (bands, caps, tax budget) and
+**lot-selection simulation** in small PRs. **Do not** plan one-shot snaps of
+planning ``shares`` to ``target_shares``; rebalancing **execution** stays the
+shopping list toward planning budgets, while template alignment stays **DCA glide**
+per Michael's decision in :doc:`fund-templates-report`. Keep brokerage order
+placement out of scope; funance remains planning and reconciliation.
 
 Assumptions (challenge here)
 ----------------------------
 
-* **Target allocation** for drift math is the **current** active
-  ``FundVersionAllocation`` row set: ``budget`` (dollars) and/or implied weight
-  ``allocation.shares / FundVersion.shares``, not a separate IPS document unless
-  a later slice adds one.
+* **Three weight layers** must stay distinct in APIs and UI labels (see
+  :doc:`fund-templates-report`):
+
+  #. **Template target** — ``target_shares / FundVersion.shares`` (after templates
+     ship; updated only by template target sync).
+  #. **Planning budget** — planning ``shares`` / ``budget`` / ``budget_percentage``
+     (what the shopping list already chases).
+  #. **Brokerage actual** — ``position_percentage`` from live holdings.
+
+* **Drift tooling** reports each pairwise gap explicitly. **Breaches** for
+  template policy use planning-vs-target and holdings-vs-planning; snapping
+  planning to ``target_shares`` is **not** a valid remediation action in v1.
+* **DCA glide** (``advance_fund_template_dca``) is the only automated mover from
+  planning ``shares`` toward ``target_shares``, via ``template_shift_percentage``;
+  it preserves ``sum(allocation.shares) <= version.shares`` per the template report.
 * **Portfolio value** for weight math uses summed ``position_value`` from
   live ``Ticker.current_price`` and ``HoldingAccountPosition.quantity``, same as
   shopping list and ``reset_portfolio_to_value``.
@@ -88,8 +109,11 @@ Planning and execution path
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 * **Portfolio** ``active_version`` → **Fund** ``active_version`` tied to that
-  ``portfolio_version`` → **allocations** with ``budget``, ``shares``,
-  confidence integers, ``version_action`` / ``modify_shares``.
+  ``portfolio_version`` → **allocations** with ``budget``, planning ``shares``,
+  confidence integers, ``version_action`` / ``modify_shares``. After templates
+  (proposed): same rows also carry ``target_shares``, updated only by template
+  target sync; planning ``shares`` move toward targets via DCA glide
+  (:doc:`fund-templates-report`).
 * **Apply** (``apply_version_actions``, ``apply_portfolio_share_action``) updates
   allocation units and fund ``portfolio_shares`` but does not trade
   (``docs/funds.rst``, :doc:`../sale-review`).
@@ -137,78 +161,109 @@ Workflow artifacts outside the database
 What exists
 ^^^^^^^^^^^
 
-* Implicit targets: ``FundVersionAllocation.budget`` and allocation ``shares``.
-* Rebalance **suggestion:** shopping list with ``budget_delta``, $200 floor,
-  close-out rows when ``target_budget == 0``.
-* **Confidence-driven** portfolio share shifts (``confidence_shift_percentage``,
-  ``funds/confidence.py``) — orthogonal to weight drift.
+* **Planning targets:** ``FundVersionAllocation.budget`` and planning ``shares``
+  (``budget_percentage`` on the model).
+* **Brokerage rebalance suggestion:** shopping list compares summed
+  ``target_budget`` to ``current_value``; ``budget_delta``; $200 floor;
+  close-out when planning ``target_budget == 0`` (:doc:`../funds`).
+* **Template design (proposed)** in :doc:`fund-templates-report`: separate
+  ``target_shares``; ``sync_fund_template_targets`` refreshes template targets
+  without changing planning ``shares``; ``advance_fund_template_dca`` glides
+  planning ``shares`` toward ``target_shares`` by ``template_shift_percentage``
+  (no hard snap in v1).
+* **Confidence-driven** fund ``portfolio_shares`` shifts
+  (``confidence_shift_percentage``, ``funds/confidence.py``) — separate overlay,
+  not per-ticker template glide.
 
 What professionals expect
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
-* **Tolerance bands** around target weights (absolute and relative, e.g. ±2% abs
-  or ±20% of target weight).
-* **Breach detection** before trades: which names are outside band, magnitude,
-  suggested trade size to return to target **without** overshooting.
-* **Cash-flow-aware rebalancing:** apply contributions to underweights and fund
-  withdrawals from overweights before realizing gains.
-* **Turnover and tracking-error preview** when committing a version or approving
-  a shopping list.
+* **Tolerance bands** around policy weights (absolute and relative).
+* **Breach detection** with **action hints** that match funance's mechanics:
+  holdings gaps → shopping list; planning-vs-template gaps → DCA glide cadence,
+  not a single rebalance trade.
+* **Cash-flow-aware rebalancing:** direct new cash to underweights before
+  taxable sells (virtual overlay on shopping-list ordering).
+* **Turnover and tracking-error preview** when approving a shopping list,
+  advancing DCA, or committing a portfolio version.
 
 Proposed tooling
 ^^^^^^^^^^^^^^^^
 
-**Drift report (read API).** For one ``portfolio`` (optional ``as_of`` price
-date):
+**Drift report (read API).** For one ``portfolio`` (optional fund filter,
+``as_of`` price date). Expose **three** weight vectors per ticker (fund rollup
+and portfolio rollup documented in the implementation PR):
 
-* Compute **current weight** per ticker:
-  ``position_value / sum(position_value)`` across linked holding accounts.
-* Compute **target weight** per ticker:
-  ``sum(allocation.budget) / portfolio_market_value`` or from allocation share
-  fractions within each fund, rolled up to portfolio level (document chosen
-  formula in ``docs/funds.rst`` when implemented).
-* Emit ``absolute_drift``, ``relative_drift``, ``in_band``, and
-  ``shares_to_target`` (whole shares, reusing shopping-list rounding rules).
+.. list-table::
+   :header-rows: 1
+   :widths: 18 32
+
+   * - Vector
+     - Source
+   * - ``template_weight``
+     - ``target_shares / FundVersion.shares`` when templates linked; else null
+   * - ``planning_weight``
+     - planning ``shares / FundVersion.shares`` (same basis as ``budget_percentage``)
+   * - ``holding_weight``
+     - live ``position_value / sum(position_value)`` (shopping-list scope)
+
+For each ticker emit pairwise metrics, for example:
+
+* **Planning vs template** — ``planning_weight - template_weight`` (glide
+  progress; breach vs template **policy** bands).
+* **Holdings vs planning** — drives shopping list today; ``shares_to_close_gap``
+  uses existing whole-share rules.
+* **Holdings vs template** — optional long-horizon tracking error vs model.
+
+Query param ``basis=planning_vs_template|holdings_vs_planning|holdings_vs_template``
+selects default emphasis. **Never** emit a ``snap_planning_to_template`` trade row.
 
 **Policy model (v2).** ``PortfolioRebalancePolicy`` (name TBD) on ``Portfolio``:
 
-* ``absolute_band_pct``, ``relative_band_pct`` (``Decimal``).
+* ``absolute_band_pct``, ``relative_band_pct`` (``Decimal``) — applied per
+  ``basis`` (template policy bands may differ from execution bands).
 * Optional per-ticker overrides later.
 
 **Cash-flow overlay (v2).** ``PortfolioCashFlowEvent`` (contribution / withdrawal,
-date, amount) or short-lived query params on drift API:
-``pending_contribution``, ``pending_withdrawal`` reallocate virtually before
-computing required sells.
+date, amount) or query params on drift API: ``pending_contribution``,
+``pending_withdrawal`` — allocate virtually to underweight names **in planning
+space** before computing brokerage sells.
 
-**Turnover / tracking-error preview.** Given proposed shopping-list items or
-pending ``modify_shares`` on active allocations:
+**Turnover / tracking-error preview.**
 
-* **Turnover** ≈ ``sum(|trade_notional|) / (2 * portfolio_value)`` (document
-  definition in pattern note).
-* **Tracking error** proxy: RMS or sum of absolute weight deltas vs target after
-  simulated trades (exact metric chosen in implementation PR).
+* **Shopping list** — turnover ≈ ``sum(|trade_notional|) / (2 * portfolio_value)``;
+  post-trade ``holding_weight`` vs ``planning_weight``.
+* **DCA glide step** — preview one ``advance_fund_template_dca`` pass: delta
+  planning weights, zero-sum donor reductions, **no** change to brokerage until
+  budgets move and a later shopping list runs.
+* **Tracking error** — RMS of weight deltas vs ``template_weight`` (when set) or
+  vs ``planning_weight`` when the caller chooses execution view.
 
 Suggested backend PR slices
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-1. **``funds/drift.py`` + GET ``/portfolios/{id}/drift/``** — weights, bands as
-   query params (no migration). Tests with factories. ``docs/api.rst``.
-2. **Migration + policy defaults** on ``Portfolio`` — store bands; drift endpoint
-   reads policy when params omitted.
-3. **``preview_shopping_list_impact``** — extend shopping list response or sibling
-   route returning turnover and post-trade weights (no new trades).
+1. **``funds/drift.py`` + GET ``/portfolios/{id}/drift/``** — holdings vs
+   planning only on ``master``; extend with ``template_weight`` after ``T3``/
+   ``target_shares`` migration (:doc:`fund-templates-report` slice table).
+2. **Migration + policy defaults** on ``Portfolio`` — store bands per ``basis``.
+3. **``preview_shopping_list_impact``** and **``preview_template_dca_step``**
+   (stub until ``T5`` glide exists) — turnover and weight previews.
 
-**funance-ui:** Drift dashboard on portfolio home; band breach badges on fund
-allocation table; preview panel on shopping list before checking rows.
+**funance-ui:** Show template / planning / held weights per row (per template
+report); breach badges by layer; shopping-list preview unchanged; **Glide toward
+template** button calls DCA API, not drift "fix all".
 
 Assumptions
 ^^^^^^^^^^^
 
-* Target weights for v1 come from **live budgets**; after templates ship, drift
-  math should accept **template-derived target weights** as an alternate source
-  (see :doc:`fund-templates-report`).
-* Bands apply at **portfolio** ticker rollup, even when multiple funds allocate
-  the same symbol.
+* **Template target sync** may move ``target_shares`` immediately when the source
+  model changes; that is **not** an instruction to trade and does not move
+  planning ``shares`` (:doc:`fund-templates-report`).
+* **Professional "rebalance" in funance** means (a) glide planning toward template
+  targets on a schedule, and (b) shopping-list trades toward planning budgets —
+  not snapping (a) and (b) in one step.
+* Bands at **portfolio** ticker rollup still apply when multiple funds allocate
+  the same symbol; fund-level bands are a later option.
 
 2. Tax-aware execution and lot-level tooling
 --------------------------------------------
@@ -253,8 +308,11 @@ Proposed tooling
 P&L (from open lots × ``current_price``):
 
 * ``estimated_tax_benefit`` = loss × assumed rate (query param, not tax advice).
-* ``tracking_error_cost`` = weight change if sold to target.
-* Rank by ``benefit - λ * tracking_error_cost``.
+* ``tracking_error_cost`` = weight change vs **``template_weight``** when templates
+  apply, else vs ``planning_weight`` (sell moves **holdings**, not planning
+  ``shares`` directly).
+* Rank by ``benefit - λ * tracking_error_cost``. Harvest candidates do **not**
+  trigger template snap or DCA; they inform manual sells and shopping-list rows.
 
 **Tax budget tracker.** ``PortfolioTaxBudget`` model: ``tax_year``,
 ``realized_st_gain``, ``realized_lt_gain``, caps; updated from
@@ -278,6 +336,10 @@ Assumptions
 
 * Tax rates are **user-supplied parameters**, not computed advice.
 * Simulator lots match **synced** actions, not broker-specific adjustments.
+* Template **target sync** may change ``target_shares`` immediately; **tax and
+  turnover control** stay in glide frequency, shopping-list threshold, and manual
+  sells (:doc:`fund-templates-report` tax pairing). Tax-aware **glide** is
+  longer-term, not v1.
 
 3. Risk, concentration, and portfolio analytics
 -----------------------------------------------
@@ -293,7 +355,9 @@ What exists
 What professionals expect
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
-* **Concentration limits:** max weight per position, per sector, per factor bucket.
+* **Concentration limits:** max weight per position, per sector, per factor bucket
+  (caps may apply to ``target_shares``, planning ``shares``, or live holdings —
+  all three can diverge during DCA).
 * **Risk analytics:** volatility, beta vs benchmark, correlation matrix, max
   drawdown over window.
 * **Pre-commit preview:** impact of active version actions on concentration and
@@ -562,14 +626,15 @@ Recommended sequencing
 Work should **interleave** with :doc:`dec-27-2026-ui-improvements-gap-analysis`
 and :doc:`fund-templates-report` implementation slices where dependencies overlap:
 
-1. **Drift + concentration** (read APIs) — unblocks professional UI without
-   migrations.
+1. **Drift + concentration** (read APIs) — holdings vs planning first; add
+   template layer after :doc:`fund-templates-report` **T3** ``target_shares``.
 2. **Portfolio commit** (item 6) — unlocks validator ``version_committed`` rule.
 3. **Trade window** (item 2) — unlocks wash guardrails in validator.
 4. **Pre-trade validator** — composes threshold, wash, concentration, cash, commit.
-5. **Lot simulator** — enables tax-aware sell preview and TLH v2.
-6. **Risk snapshots** — after sector metadata exists.
-7. **Thesis + decision log + attribution** — narrative and closed-loop learning.
+5. **Template T5 DCA glide** — ``preview_template_dca_step`` pairs with drift.
+6. **Lot simulator** — enables tax-aware sell preview and TLH v2.
+7. **Risk snapshots** — after sector metadata exists.
+8. **Thesis + decision log + attribution** — narrative and closed-loop learning.
 
 Each implementation PR should update ``docs/api.rst``, the relevant area page
 (``funds.rst``, ``holdings.rst``, ``portfolio.rst``), and add pattern notes when
@@ -579,9 +644,11 @@ behavior is non-obvious (pattern ids e.g. ``drift-target-weights``,
 Cross-repo checklist (``SudoVim/funance-ui``)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-* Portfolio overview: drift and concentration widgets (new endpoints).
+* Portfolio overview: drift and concentration widgets (new endpoints); three-layer
+  weights when templates exist (:doc:`fund-templates-report` UI checklist).
 * Shopping list: embedded validator + turnover preview; pass planned sale session
-  Monday for wash checks (:doc:`../sale-review`).
+  Monday for wash checks (:doc:`../sale-review`). DCA glide is a separate control,
+  not a shopping-list side effect.
 * Sell / version-action flows: lot simulator panel when API exists.
 * Closed portfolio version: attribution when report exposes TWR series.
 * No UI work for data health until endpoint exists; then non-blocking banner.
@@ -589,9 +656,10 @@ Cross-repo checklist (``SudoVim/funance-ui``)
 Open questions (challenge here)
 -------------------------------
 
-1. **Target weight:** roll up from **budget dollars** only, or blend allocation
-   ``shares`` and live ``position_shares`` when budgets are stale?
-2. **Bands:** per **fund**, per **portfolio**, or both?
+1. **Drift default view:** emphasize holdings-vs-planning (execution) or
+   planning-vs-template (policy) on the portfolio home?
+2. **Bands:** per **fund**, per **portfolio**, or both — and do template policy
+   bands use the same thresholds as execution bands?
 3. **Cash-flow-aware rebalance:** model cash at **portfolio** only or per
    ``HoldingAccount``?
 4. **Validator enforce:** default warnings-only vs block checks PUT on violation?
