@@ -78,14 +78,24 @@ Assumptions (challenge here)
      ship; updated only by template target sync).
   #. **Planning budget** — planning ``shares`` / ``budget`` / ``budget_percentage``
      (what the shopping list already chases).
-  #. **Brokerage actual** — ``position_percentage`` from live holdings.
+  #. **Brokerage actual (portfolio rollup)** — ``holding_weight``: live ticker
+     ``position_value / sum(position_value)`` at **portfolio** scope (same
+     dollar basis as the shopping list's ``current_value`` vs ``target_budget``).
+     **Fund allocation row** weight is separate: ``FundVersionAllocation.position_percentage``
+     is that row's ``position_value / FundVersion.position_value``, not the
+     portfolio ticker rollup.
 
 * **Drift tooling** reports each pairwise gap explicitly. **Breaches** for
   template policy use planning-vs-target and holdings-vs-planning; snapping
   planning to ``target_shares`` is **not** a valid remediation action in v1.
-* **DCA glide** (``advance_fund_template_dca``) is the only automated mover from
-  planning ``shares`` toward ``target_shares``, via ``template_shift_percentage``;
-  it preserves ``sum(allocation.shares) <= version.shares`` per the template report.
+* **DCA glide** (``advance_fund_template_dca``) is the only **scheduled automated**
+  mover from planning ``shares`` toward ``target_shares``, via
+  ``template_shift_percentage``; it preserves
+  ``sum(allocation.shares) <= version.shares`` per the template report. **Manual**
+  paths still change planning ``shares``: allocation PATCH, ``apply_version_actions``,
+  and ``apply_suggestions`` (confidence). Typical order:
+  sync template targets → optional DCA glide → confidence / version actions →
+  shopping list toward resulting budgets (:doc:`fund-templates-report`).
 * **Portfolio value** for weight math uses summed ``position_value`` from
   live ``Ticker.current_price`` and ``HoldingAccountPosition.quantity``, same as
   shopping list and ``reset_portfolio_to_value``.
@@ -215,8 +225,20 @@ For each ticker emit pairwise metrics, for example:
   uses existing whole-share rules.
 * **Holdings vs template** — optional long-horizon tracking error vs model.
 
+**Dollar vs allocation-unit breach basis.** Today, **execution** gaps are **dollar**
+notional: shopping list compares summed ``target_budget`` to ``current_value`` per
+ticker. **Policy** vectors ``template_weight`` and ``planning_weight`` use
+**allocation units** (``shares / FundVersion.shares``, same basis as
+``budget_percentage``). The drift API should emit **both** where useful — for
+example ``budget_delta`` and ``holding_weight - planning_weight`` — and document
+which fields drive breach badges versus the shopping list so UI does not disagree
+when prices move.
+
 Query param ``basis=planning_vs_template|holdings_vs_planning|holdings_vs_template``
-selects default emphasis. **Never** emit a ``snap_planning_to_template`` trade row.
+selects default emphasis. **Tolerance bands in v1** are optional **query parameters**
+on the drift GET (for example ``absolute_band_pct``); **persisted**
+``PortfolioRebalancePolicy`` defaults ship in slice 2 below. **Never** emit a
+``snap_planning_to_template`` trade row.
 
 **Policy model (v2).** ``PortfolioRebalancePolicy`` (name TBD) on ``Portfolio``:
 
@@ -243,9 +265,11 @@ Suggested backend PR slices
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 1. **``funds/drift.py`` + GET ``/portfolios/{id}/drift/``** — holdings vs
-   planning only on ``master``; extend with ``template_weight`` after ``T3``/
-   ``target_shares`` migration (:doc:`fund-templates-report` slice table).
-2. **Migration + policy defaults** on ``Portfolio`` — store bands per ``basis``.
+   planning only on ``master``; optional breach bands via **query params** only;
+   extend with ``template_weight`` after ``T3``/``target_shares`` migration
+   (:doc:`fund-templates-report` slice table).
+2. **Migration + policy defaults** on ``Portfolio`` — **persisted** bands per
+   ``basis`` (replaces ad-hoc query params for defaults).
 3. **``preview_shopping_list_impact``** and **``preview_template_dca_step``**
    (stub until ``T5`` glide exists) — turnover and weight previews.
 
@@ -264,6 +288,10 @@ Assumptions
   not snapping (a) and (b) in one step.
 * Bands at **portfolio** ticker rollup still apply when multiple funds allocate
   the same symbol; fund-level bands are a later option.
+* When one ticker appears in multiple funds, portfolio rollup **sums budgets**
+  across funds (shopping list ``_net_active_allocations``). Drift breach math
+  at portfolio scope uses that summed budget unless a later API adds per-fund
+  rows; fund-weighted vs summed-budget rollup is an open question below.
 
 2. Tax-aware execution and lot-level tooling
 --------------------------------------------
@@ -507,7 +535,9 @@ payload (default: compute fresh). Output structured ``violations`` and
    * - ``concentration_cap``
      - Drift/concentration policy
    * - ``cash_sufficient``
-     - ``Portfolio.current_cash`` vs net buy notional (see :doc:`../api`)
+     - ``Portfolio.available_cash`` vs net buy notional (portfolio detail in
+       :doc:`../api`; active ``PortfolioVersion.current_cash`` mirrors the same
+       live total until ``end_cash`` is set)
    * - ``version_committed``
      - ``PortfolioVersion.committed_at`` (gap analysis item 6)
    * - ``planning_locked``
@@ -537,8 +567,8 @@ portfolio.
 Assumptions
 ^^^^^^^^^^^
 
-* **Cash sufficiency** uses **portfolio** ``current_cash``, not per-account cash
-  unless extended.
+* **Cash sufficiency** uses summed **portfolio** ``available_cash`` (holding
+  accounts), not per-account cash unless extended.
 * Validator **does not place orders**; it gates human checklist completion.
 
 6. Prioritized roadmap and PR slices
@@ -556,7 +586,7 @@ Priority matrix
      - Impact
      - Effort
    * - Quick wins
-     - Drift report API (query-param bands)
+     - Drift report API (holdings vs planning; optional query-param bands)
      - High
      - Low
    * - Quick wins
@@ -669,6 +699,9 @@ Open questions (challenge here)
    allocation with history table?
 8. **Attribution:** primary benchmark is **buy-and-hold start weights** or
    **confidence-neutral static** weights?
+9. **Duplicate tickers across funds:** portfolio drift breach on a symbol —
+   **fund-weighted** average of fund-level gaps, or **summed** ``target_budget``
+   vs one portfolio ``holding_weight`` (shopping-list alignment)?
 
 Documentation maintenance
 -------------------------
