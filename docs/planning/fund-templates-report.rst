@@ -17,7 +17,9 @@ environment; claims about ``TickerInfo`` fields assume the published
 ``SudoVim/funance-data`` package and Yahoo-backed ``query_info`` jobs.
 
 Read :doc:`../funds`, :doc:`../api`, :doc:`../tickers`, and
-:doc:`../sale-review` alongside this page. Terminology for allocation
+:doc:`../sale-review` alongside this page. For drift, concentration,
+pre-trade checks, and the broader professional-tooling roadmap paired with
+templates, see :doc:`professional-portfolio-tooling`. Terminology for allocation
 **shares** is pattern id ``shares-are-allocation-units`` (see
 :doc:`../funds`).
 
