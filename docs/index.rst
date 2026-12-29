@@ -32,6 +32,7 @@ gitignored. Agents should read the ``.rst`` sources.
 
    planning/dec-27-2026-ui-improvements-gap-analysis
    planning/fund-templates-report
+   planning/professional-portfolio-tooling
 
 What to open
 ------------
