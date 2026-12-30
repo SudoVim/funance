@@ -45,15 +45,18 @@ class PreviousConfidenceIndex:
         for fund_version in fund_version_by_fund_and_portfolio.values():
             for allocation in fund_version.allocations.all():
                 self._position_by_parent_version_and_ticker[
-                    (fund_version.pk, allocation.ticker_id)
+                    (fund_version.pk, allocation.ticker.pk)
                 ] = allocation
 
     def previous_fund_confidence(self, fund_version: FundVersion) -> Decimal | None:
         portfolio_version = fund_version.portfolio_version
-        if portfolio_version is None or portfolio_version.parent_id is None:
+        parent_portfolio_version = (
+            None if portfolio_version is None else portfolio_version.parent
+        )
+        if parent_portfolio_version is None:
             return None
         parent_row = self._fund_version_by_fund_and_portfolio.get(
-            (fund_version.fund_id, portfolio_version.parent_id)
+            (fund_version.fund.pk, parent_portfolio_version.pk)
         )
         if parent_row is None:
             return None
@@ -63,15 +66,18 @@ class PreviousConfidenceIndex:
         self, allocation: FundVersionAllocation
     ) -> Decimal | None:
         portfolio_version = allocation.version.portfolio_version
-        if portfolio_version is None or portfolio_version.parent_id is None:
+        parent_portfolio_version = (
+            None if portfolio_version is None else portfolio_version.parent
+        )
+        if parent_portfolio_version is None:
             return None
         parent_fund_version = self._fund_version_by_fund_and_portfolio.get(
-            (allocation.version.fund_id, portfolio_version.parent_id)
+            (allocation.version.fund.pk, parent_portfolio_version.pk)
         )
         if parent_fund_version is None:
             return None
         parent_allocation = self._position_by_parent_version_and_ticker.get(
-            (parent_fund_version.pk, allocation.ticker_id)
+            (parent_fund_version.pk, allocation.ticker.pk)
         )
         if parent_allocation is None:
             return None
@@ -87,9 +93,9 @@ def _parent_portfolio_version_ids(
     parent_ids: set[object] = set()
     for fund_version in fund_versions:
         portfolio_version = fund_version.portfolio_version
-        if portfolio_version is None or portfolio_version.parent_id is None:
+        if portfolio_version is None or portfolio_version.parent is None:
             continue
-        parent_ids.add(portfolio_version.parent_id)
+        parent_ids.add(portfolio_version.parent.pk)
     return parent_ids
 
 
@@ -108,15 +114,15 @@ def previous_confidence_index_for_fund_versions(
     )
 
     parent_fund_versions = list(
-        FundVersion.objects.filter(
-            portfolio_version_id__in=parent_ids
-        ).prefetch_related(*FundVersion.Prefetch.PositionPercentage)
+        FundVersion.objects.filter(portfolio_version__pk__in=parent_ids)
+        .select_related("fund", "portfolio_version")
+        .prefetch_related(*FundVersion.Prefetch.PositionPercentage)
     )
 
     by_fund_and_portfolio = {
-        (fund_version.fund_id, fund_version.portfolio_version_id): fund_version
+        (fund_version.fund.pk, fund_version.portfolio_version.pk): fund_version
         for fund_version in parent_fund_versions
-        if fund_version.portfolio_version_id is not None
+        if fund_version.portfolio_version is not None
     }
     return PreviousConfidenceIndex(by_fund_and_portfolio)
 
