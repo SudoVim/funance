@@ -136,6 +136,39 @@ actions. It assumes those actions are already in one share unit. It
 returns dollars, not the share count the broker showed on that past
 date. Stored historical quantities are current-unit quantities.
 
+``holdings/trade_window.py`` exposes recent buys and sells for the
+fund version UI. It SQL-filters the same synced rows to an inclusive
+backward window ``[as_of - 30 days, as_of]`` (up to 31 calendar dates),
+pre-aggregates per position, and resolves allocation tickers through
+``HoldingAccountSymbolRename``. Default ``as_of`` is
+``timezone.localdate()`` (Django ``TIME_ZONE``). The window is not the
+symmetric ±30 days around a sale session in :doc:`sale-review`; pass
+``as_of`` from the client when the UI anchors on a planned trade date.
+Closed fund versions still read **live** brokerage dates for the
+portfolio, not trades limited to that version's calendar.
+
+What counts:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Event
+     - Sets ``last_buy_on`` / ``last_sell_on``
+   * - ``HoldingAccountAction`` ``buy`` (including Fidelity dividend reinvest)
+     - buy
+   * - ``HoldingAccountSale`` or ``action=sell`` (same calendar day deduped)
+     - sell
+   * - ``HoldingAccountGeneration`` dividend, interest, cap gain, ROC
+     - no
+   * - Fidelity credit/debit transfer activity rows
+     - no
+   * - Splits, reverse splits, mergers (reshape stored rows)
+     - no
+   * - Fund ``version_action`` / ``modify_shares`` plans
+     - no
+
+The fields are informational only.
+
 Statement and activity assumptions:
 
 * The latest statement by ``created_at`` is the opening snapshot.

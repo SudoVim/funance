@@ -48,6 +48,25 @@ Funds, from ``funds/api.py``:
   Retrieve and list prefetch this version's positions, the live
   portfolio funds, and the linked portfolio version's fund versions
   so those computed fields do not N+1.
+  Optional query ``as_of=YYYY-MM-DD`` on list, retrieve, and apply
+  detail ``POST`` actions sets the trade-window anchor. When omitted,
+  ``trade_window_as_of`` defaults to ``django.utils.timezone.localdate()``
+  (Django ``TIME_ZONE``; the UI should pass ``as_of`` for the user's
+  local calendar when it differs). Every response on the non-history
+  paths always includes read-only ``trade_window_as_of``
+  (``YYYY-MM-DD``), ``trade_window_days`` (30), and on each nested
+  allocation ``last_buy_on`` and ``last_sell_on`` (``YYYY-MM-DD`` or
+  ``null``). The window is **backward-only** and **inclusive** on both
+  ends: trades on ``as_of - 30`` through ``as_of`` (31 calendar dates
+  when both endpoints count). It is not the symmetric ±30-day wash
+  session in :doc:`sale-review`. Dates come from **live** synced
+  brokerage rows for the portfolio's holding accounts, not from the fund
+  or portfolio version date range (closed versions still show recent
+  trades when the ticker is held). Symbol-rename resolution applies.
+  Buys are ``HoldingAccountAction`` ``buy`` rows (including dividend
+  reinvestments). Sells union ``HoldingAccountSale`` and ``action=sell``
+  actions. Cash dividends, interest generations, transfers, splits, and
+  planned allocation actions do not set these fields. Informational only.
 * ``fund_version_allocations`` — list, retrieve, update, delete.
   Filter with ``version``. ``PATCH`` and ``PUT`` accept
   ``weekly_confidence``, ``monthly_confidence``, and
@@ -72,7 +91,10 @@ Funds, from ``funds/api.py``:
   does not prefetch holding accounts.
   ``GET /api/v1/fund_version_allocations/?version=`` keeps the
   existing allocation serializer, including live position and budget
-  fields.
+  fields and the trade-window dates on every row (same semantics as
+  nested allocations under ``fund_versions``; optional ``as_of`` sets the
+  anchor). Confidence-history list with ``fund`` and/or ``ticker`` does
+  not include trade-window fields.
 * ``portfolios`` — list and retrieve. Detail ``POST``:
   ``update_tickers``, ``sync_performance``, ``create_new_versions``.
   Detail ``GET``: ``shopping_list``, ``available_interest``,

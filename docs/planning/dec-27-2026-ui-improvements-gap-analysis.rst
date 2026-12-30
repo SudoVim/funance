@@ -45,8 +45,8 @@ Summary table
      - On ``fund_versions``, not on ``funds`` list payload.
    * - 2
      - 30-day buy/sell warning
-     - Missing
-     - Data in Postgres; no query or API field.
+     - **Done (backend)**
+     - ``last_buy_on`` / ``last_sell_on`` on allocation payload; UI badge pending.
    * - 3
      - Actions, sales, available, generations in UI
      - Missing
@@ -127,10 +127,14 @@ Current codebase (verified)
 * **Method doc:** :doc:`../sale-review` "Wash window" — 30 calendar days before
   or after the **assumed sale session date**, matched on **ticker symbol**; app
   does not persist wash-sale outcomes today.
-* **API:** No endpoint or serializer field computes recency or wash proximity.
-  ``GET /api/v1/portfolios/{portfolio_id}/funds/{fund_id}/activity`` returns
-  **lifetime aggregates** only (``funds/portfolio/fund_activity.py``,
-  ``funds/api.py``), not dated events.
+* **API:** ``GET /api/v1/fund_versions/`` list and retrieve (and
+  ``fund_version_allocations`` list/retrieve with ``version=``) attach
+  ``trade_window_as_of``, ``trade_window_days``, and per-allocation
+  ``last_buy_on`` / ``last_sell_on`` via ``holdings/trade_window.py``.
+  Optional ``as_of=YYYY-MM-DD``. Symmetric ±30 around a sale session remains
+  a separate sale-review method; these fields use backward 30 calendar days.
+  ``GET /api/v1/portfolios/{portfolio_id}/funds/{fund_id}/activity`` still
+  returns lifetime aggregates only.
 * **Product wording:** Michael asked for trades within the **last** 30 days.
   :doc:`../sale-review` uses **±30 calendar days around an assumed sale session
   date** (the Monday the order would go out), not "backward from today" alone.
@@ -139,35 +143,23 @@ Current codebase (verified)
 * **Version actions:** Allocation ``version_action`` / ``modify_shares`` are
   plans; they do not substitute for synced brokerage dates.
 
-Proposed backend PR — wash-window flags for trading UI
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend slice — **shipped**
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-* **Scope:** Add a read API the UI can call when editing sells (or the shopping
-  list) that, for a given ``portfolio``, ``ticker``, and **as-of date** (default
-  today), returns whether any **buy** or **sell** on that symbol in linked
-  holding accounts falls in ``[as_of - 30 days, as_of + 30 days]`` (inclusive
-  calendar dates, matching :doc:`../sale-review`).
-* **Suggested shape:** ``GET /api/v1/portfolios/{id}/tickers/{symbol}/trade_window/``
-  with optional query ``as_of=YYYY-MM-DD`` (sale session date, not implicit
-  "today means last 30 days"). Response e.g.
-  ``{"symbol", "as_of", "window_days": 30, "has_buy_in_window", "has_sell_in_window",
-  "events": [{"kind": "buy"|"sell", "date", "quantity", "price"}]}`` capped
-  (e.g. last 20 events in window) for UI snippets. Optional query
-  ``direction=symmetric|backward`` if the product wants backward-only banners
-  without changing the sale-review method.
-* **Files:** New module e.g. ``holdings/trade_window.py``, ``funds/api.py``
-  (nested under ``PortfolioViewSet``, like ``fund_activity``), tests in
-  ``holdings/test_trade_window.py`` or ``funds/test_api.py``, ``docs/api.rst``.
-* **Design:** Resolve symbols through ``HoldingAccountSymbolRename`` (pattern id
-  ``symbol-rename-mapping``) so warnings match ticker labels the UI shows after
-  reverse splits or mergers. For sells, ``HoldingAccountAction`` rows use
-  ``purchased_on`` even when ``action=sell``; ``HoldingAccountSale`` rows use
-  ``sale_date``. Document which source wins and how to dedupe against sync from
-  ``holdings/account.py``—spike against real parse output, not factory rows only.
-* **Tests:** Buy only inside window; sale date inside window; symbol on another
-  ticker ignored; rename chain; owner scoping 404; empty portfolio accounts.
-* **funance-ui:** Display banner on sell/confidence trade flows; pass Monday
-  session date when the user schedules a trade (see sale-review scheduling).
+* **Shape:** ``FundVersionAllocationSerializer`` adds read-only ``last_buy_on``
+  and ``last_sell_on`` (``YYYY-MM-DD`` or ``null``). ``FundVersionSerializer``
+  adds ``trade_window_as_of`` and ``trade_window_days`` (30). Optional query
+  ``as_of=YYYY-MM-DD`` on ``fund_versions`` and ``fund_version_allocations``
+  GET list/retrieve.
+* **Window:** Inclusive backward ``[as_of - 30 calendar days, as_of]`` for
+  informational badges. Symmetric ±30 around a sale session stays in
+  :doc:`../sale-review`; the UI passes ``as_of`` when anchoring on a planned
+  trade date.
+* **Files:** ``holdings/trade_window.py``, ``funds/serializers.py``,
+  ``funds/api.py``, ``holdings/test_trade_window.py``, ``funds/test_api.py``,
+  ``docs/api.rst``, pattern ``trade-window-recent-trades``.
+* **funance-ui:** Show badge when either date is non-null; blocked slice in
+  funance-ui gap analysis Area 2.
 
 Assumptions
 ^^^^^^^^^^^

@@ -25,6 +25,8 @@ from holdings.models import (
     HoldingAccountCash,
     HoldingAccountDocument,
     HoldingAccountPosition,
+    HoldingAccountSale,
+    HoldingAccountSymbolRename,
 )
 from tickers.models import Ticker
 
@@ -478,7 +480,88 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
         self.assertEqual(10, row["weekly_confidence"])
         self.assertIn("position_value", row)
         self.assertIn("shares", row)
+        self.assertIn("last_buy_on", row)
+        self.assertIn("last_sell_on", row)
         self.assertNotIn("version_active", row)
+
+    def test_fund_version_returns_recent_trade_dates_on_allocations(self):
+        as_of = datetime.date(2026, 6, 30)
+        position = HoldingAccountPosition.objects.create(
+            holding_account=self.holding_account,
+            ticker=self.ticker,
+            ticker_symbol="AAPL",
+            quantity=Decimal("10"),
+            cost_basis=Decimal("100"),
+        )
+        HoldingAccountAction.objects.create(
+            position=position,
+            purchased_on=datetime.date(2026, 6, 1),
+            action=HoldingAccountAction.Action.BUY,
+            quantity=Decimal("1"),
+            price=Decimal("1"),
+        )
+        HoldingAccountSale.objects.create(
+            position=position,
+            quantity=Decimal("1"),
+            purchase_date=datetime.date(2026, 1, 1),
+            purchase_price=Decimal("1"),
+            sale_date=datetime.date(2026, 6, 10),
+            sale_price=Decimal("2"),
+        )
+        request = self.factory.get(
+            f"/api/v1/fund_versions/{self.fund_version.pk}",
+            {"as_of": as_of.isoformat()},
+        )
+        self.authenticate(request)
+        response = FundVersionViewSet.as_view({"get": "retrieve"})(
+            request, pk=self.fund_version.pk
+        )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(as_of, response.data["trade_window_as_of"])
+        self.assertEqual(30, response.data["trade_window_days"])
+        row = response.data["allocations"][0]
+        self.assertEqual(datetime.date(2026, 6, 1), row["last_buy_on"])
+        self.assertEqual(datetime.date(2026, 6, 10), row["last_sell_on"])
+
+    def test_trade_window_follows_symbol_rename_on_allocation(self):
+        as_of = datetime.date(2026, 6, 30)
+        new_ticker = Ticker.objects.create(symbol="NEW", current_price=Decimal("1"))
+        HoldingAccountPosition.objects.create(
+            holding_account=self.holding_account,
+            ticker=new_ticker,
+            ticker_symbol="NEW",
+            quantity=Decimal("1"),
+            cost_basis=Decimal("1"),
+        )
+        old_ticker = Ticker.objects.create(symbol="OLD", current_price=Decimal("1"))
+        self.allocation.ticker = old_ticker
+        self.allocation.save(update_fields=["ticker"])
+        position = HoldingAccountPosition.objects.get(ticker_symbol="NEW")
+        HoldingAccountAction.objects.create(
+            position=position,
+            purchased_on=datetime.date(2026, 6, 5),
+            action=HoldingAccountAction.Action.BUY,
+            quantity=Decimal("1"),
+            price=Decimal("1"),
+        )
+        HoldingAccountSymbolRename.objects.create(
+            holding_account=self.holding_account,
+            from_symbol="OLD",
+            to_symbol="NEW",
+        )
+        request = self.factory.get(
+            f"/api/v1/fund_versions/{self.fund_version.pk}",
+            {"as_of": as_of.isoformat()},
+        )
+        self.authenticate(request)
+        response = FundVersionViewSet.as_view({"get": "retrieve"})(
+            request, pk=self.fund_version.pk
+        )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(
+            datetime.date(2026, 6, 5),
+            response.data["allocations"][0]["last_buy_on"],
+        )
 
     def test_confidence_must_stay_between_0_and_100(self):
         request = self.factory.patch(

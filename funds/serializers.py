@@ -14,6 +14,11 @@ from funds.portfolio.models import (
     PortfolioVersion,
     PortfolioWeek,
 )
+from holdings.trade_window import (
+    TRADE_WINDOW_DAYS,
+    RecentTradeDates,
+    default_trade_window_as_of,
+)
 from tickers.models import Ticker
 
 
@@ -140,6 +145,8 @@ class FundVersionAllocationSerializer(serializers.ModelSerializer):
     weekly_confidence = serializers.IntegerField(min_value=0, max_value=100)
     monthly_confidence = serializers.IntegerField(min_value=0, max_value=100)
     quarterly_confidence = serializers.IntegerField(min_value=0, max_value=100)
+    last_buy_on = serializers.SerializerMethodField()
+    last_sell_on = serializers.SerializerMethodField()
 
     class Meta:
         model = FundVersionAllocation
@@ -163,6 +170,8 @@ class FundVersionAllocationSerializer(serializers.ModelSerializer):
             "position_confidence_percentage",
             "suggested_shares",
             "suggested_change",
+            "last_buy_on",
+            "last_sell_on",
             "created_at",
             "updated_at",
         ]
@@ -170,9 +179,35 @@ class FundVersionAllocationSerializer(serializers.ModelSerializer):
             "id",
             "version",
             "ticker",
+            "last_buy_on",
+            "last_sell_on",
             "created_at",
             "updated_at",
         ]
+
+    def _recent_trades(self, obj: FundVersionAllocation) -> RecentTradeDates | None:
+        indexes = self.context.get("trade_window_indexes")
+        if not indexes:
+            return None
+        portfolio = obj.version.fund.portfolio
+        if portfolio is None:
+            return None
+        index = indexes.get(portfolio.pk)
+        if index is None:
+            return None
+        return index.recent_trades_for_symbol(obj.ticker.symbol)
+
+    def get_last_buy_on(self, obj: FundVersionAllocation) -> datetime.date | None:
+        recent = self._recent_trades(obj)
+        if recent is None:
+            return None
+        return recent.last_buy_on
+
+    def get_last_sell_on(self, obj: FundVersionAllocation) -> datetime.date | None:
+        recent = self._recent_trades(obj)
+        if recent is None:
+            return None
+        return recent.last_sell_on
 
 
 class FundVersionAllocationHistorySerializer(serializers.ModelSerializer):
@@ -341,6 +376,8 @@ class FundVersionSerializer(serializers.ModelSerializer):
     suggested_portfolio_change_percent = safe_decimal()
     suggested_portfolio_change_value = safe_decimal()
     allocations = FundVersionAllocationSerializer(many=True, read_only=True)
+    trade_window_as_of = serializers.SerializerMethodField()
+    trade_window_days = serializers.SerializerMethodField()
 
     class Meta:
         model = FundVersion
@@ -369,6 +406,8 @@ class FundVersionSerializer(serializers.ModelSerializer):
             "suggested_portfolio_change",
             "suggested_portfolio_change_percent",
             "suggested_portfolio_change_value",
+            "trade_window_as_of",
+            "trade_window_days",
             "allocations",
             "created_at",
             "updated_at",
@@ -381,9 +420,22 @@ class FundVersionSerializer(serializers.ModelSerializer):
             "active",
             "start_value",
             "end_value",
+            "trade_window_as_of",
+            "trade_window_days",
             "created_at",
             "updated_at",
         ]
+
+    def get_trade_window_as_of(self, obj: FundVersion) -> datetime.date:
+        _ = obj
+        value = self.context.get("trade_window_as_of")
+        if value is None:
+            return default_trade_window_as_of()
+        return value
+
+    def get_trade_window_days(self, obj: FundVersion) -> int:
+        _ = obj
+        return int(self.context.get("trade_window_days", TRADE_WINDOW_DAYS))
 
     def get_remaining_shares(self, obj: FundVersion) -> int:
         return obj.shares - sum(
