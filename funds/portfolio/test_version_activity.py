@@ -3,7 +3,9 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import pytz
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from knox.models import AuthToken
 from rest_framework.test import APIRequestFactory, force_authenticate
 
@@ -11,7 +13,11 @@ from accounts.models import Account
 from funds.api import PortfolioVersionViewSet
 from funds.models import Fund, FundVersion, FundVersionAllocation
 from funds.portfolio.models import Portfolio, PortfolioVersion
-from funds.portfolio.version_activity import portfolio_version_activity
+from funds.portfolio.version_activity import (
+    activity_window_end,
+    portfolio_version_activity,
+)
+from funds.portfolio.version_summary import portfolio_version_report
 from holdings.models import (
     HoldingAccount,
     HoldingAccountAction,
@@ -243,3 +249,44 @@ class PortfolioVersionActivityTests(TestCase):
             pk=str(self.version.pk),
         )
         self.assertEqual(404, response.status_code)
+
+        request = self.factory.get(
+            f"/api/v1/portfolio_versions/{self.version.pk}/activity/",
+            {"fund": "not-a-uuid"},
+        )
+        self.authenticate(request)
+        response = PortfolioVersionViewSet.as_view({"get": "activity"})(
+            request,
+            pk=str(self.version.pk),
+        )
+        self.assertEqual(404, response.status_code)
+
+    def test_closed_version_actions_and_generations_match_report(self):
+        report = portfolio_version_report(self.version)
+        activity = portfolio_version_activity(self.version)
+
+        def action_core(rows: list[dict]) -> list[dict]:
+            return [{key: row[key] for key in row if key != "funds"} for row in rows]
+
+        self.assertEqual(
+            action_core(report["position_actions"]),
+            action_core(activity["actions"]),
+        )
+        self.assertEqual(
+            action_core(report["position_generations"]),
+            action_core(activity["generations"]),
+        )
+
+    def test_activity_query_count_is_bounded(self):
+        with CaptureQueriesContext(connection) as captured:
+            portfolio_version_activity(self.version)
+        self.assertLessEqual(len(captured), 4)
+
+    def test_inactive_version_without_ended_at_has_open_window_end(self):
+        self.version.active = False
+        self.version.ended_at = None
+        self.version.save(update_fields=["active", "ended_at"])
+        self.assertIsNone(activity_window_end(self.version))
+        payload = portfolio_version_activity(self.version)
+        self.assertIsNone(payload["window_end"])
+        self.assertEqual(3, len(payload["actions"]))

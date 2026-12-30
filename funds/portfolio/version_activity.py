@@ -1,9 +1,16 @@
 """
 Structured brokerage activity for one portfolio version window.
 
-Rows mirror ``portfolio_version_report`` position actions and generations,
-plus FIFO ``HoldingAccountSale`` lots with realized gain. The HTTP activity
-endpoint reads this module; ``version_summary`` prose is unchanged.
+Rows reuse ``portfolio_version_report`` action and generation aggregation
+for the same calendar window. Closed versions match that report's bounds.
+Active versions with no ``ended_at`` cap ``window_end`` at local today;
+the report keeps an open upper bound until the version closes.
+
+``actions`` (share trades, including ``sell``) and ``sales`` (FIFO lots) are
+complementary blotter views. Do not sum proceeds from both for one disposal.
+
+The HTTP activity endpoint reads this module; ``version_summary`` prose is
+unchanged.
 """
 
 from __future__ import annotations
@@ -30,7 +37,8 @@ def activity_window_end(version: PortfolioVersion) -> datetime.date | None:
     Inclusive end date for brokerage rows in the version window.
 
     Closed versions use ``ended_at``. The active version uses local today when
-    ``ended_at`` is unset.
+    ``ended_at`` is unset. Inactive rows with neither ``ended_at`` nor
+    ``active`` get no upper cap (``None``); that state is abnormal data.
     """
     _, end = version_window_date_bounds(version)
     if end is not None:
@@ -172,8 +180,10 @@ def portfolio_version_activity(
     Structured ledger rows for *version*'s brokerage window.
 
     Optional *fund_id* and *ticker* narrow rows without extra round trips.
-    *ticker* is case-insensitive. Unfiltered payloads include every brokerage
-    row in the window (same scope as ``portfolio_version_report``).
+    *ticker* is case-insensitive. Unfiltered closed-version payloads match
+    ``portfolio_version_report`` position actions and generations for the
+    same ``window_start`` / ``window_end`` calendar bounds. Active open-ended
+    versions differ only by capping ``window_end`` at local today.
     """
     window_end = activity_window_end(version)
     funds_entries = _funds_entries_by_ticker(version)
