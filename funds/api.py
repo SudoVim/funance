@@ -28,6 +28,7 @@ from funds.portfolio.models import (
 from funds.portfolio.performance import sync_performance
 from funds.portfolio.portfolio import create_new_versions, update_tickers
 from funds.portfolio.version_figures import attach_cost_books
+from funds.previous_confidence import previous_confidence_serializer_context
 from funds.shopping_list import PREFETCH as SHOPPING_LIST_PREFETCH
 from funds.shopping_list import parse_threshold, save_shopping_list_check
 from funds.shopping_list import shopping_list as shopping_list_payload
@@ -37,7 +38,6 @@ from funds.version_actions import (
     apply_version_actions,
     preview_version_actions,
 )
-from funds.previous_confidence import previous_confidence_serializer_context
 from holdings.trade_window import (
     parse_as_of,
     trade_window_serializer_context,
