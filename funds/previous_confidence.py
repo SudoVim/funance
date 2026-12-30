@@ -119,11 +119,14 @@ def previous_confidence_index_for_fund_versions(
         .prefetch_related(*FundVersion.Prefetch.PositionPercentage)
     )
 
-    by_fund_and_portfolio = {
-        (fund_version.fund.pk, fund_version.portfolio_version.pk): fund_version
-        for fund_version in parent_fund_versions
-        if fund_version.portfolio_version is not None
-    }
+    by_fund_and_portfolio: dict[tuple[object, object], FundVersion] = {}
+    for parent_fund_version in parent_fund_versions:
+        portfolio_version = parent_fund_version.portfolio_version
+        if portfolio_version is None:
+            continue
+        by_fund_and_portfolio[
+            (parent_fund_version.fund.pk, portfolio_version.pk)
+        ] = parent_fund_version
     return PreviousConfidenceIndex(by_fund_and_portfolio)
 
 
