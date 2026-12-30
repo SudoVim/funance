@@ -147,6 +147,7 @@ class FundVersionAllocationSerializer(serializers.ModelSerializer):
     quarterly_confidence = serializers.IntegerField(min_value=0, max_value=100)
     last_buy_on = serializers.SerializerMethodField()
     last_sell_on = serializers.SerializerMethodField()
+    previous_position_confidence_percentage = serializers.SerializerMethodField()
 
     class Meta:
         model = FundVersionAllocation
@@ -172,6 +173,7 @@ class FundVersionAllocationSerializer(serializers.ModelSerializer):
             "suggested_change",
             "last_buy_on",
             "last_sell_on",
+            "previous_position_confidence_percentage",
             "created_at",
             "updated_at",
         ]
@@ -181,6 +183,7 @@ class FundVersionAllocationSerializer(serializers.ModelSerializer):
             "ticker",
             "last_buy_on",
             "last_sell_on",
+            "previous_position_confidence_percentage",
             "created_at",
             "updated_at",
         ]
@@ -208,6 +211,14 @@ class FundVersionAllocationSerializer(serializers.ModelSerializer):
         if recent is None:
             return None
         return recent.last_sell_on
+
+    def get_previous_position_confidence_percentage(
+        self, obj: FundVersionAllocation
+    ) -> decimal.Decimal | None:
+        index = self.context.get("previous_confidence_index")
+        if index is None:
+            return None
+        return index.previous_position_confidence(obj)
 
 
 class FundVersionAllocationHistorySerializer(serializers.ModelSerializer):
@@ -370,6 +381,7 @@ class FundVersionSerializer(serializers.ModelSerializer):
         read_only=True,
     )
     confidence_percentage = safe_decimal()
+    previous_confidence_percentage = serializers.SerializerMethodField()
     remaining_shares = serializers.SerializerMethodField()
     suggested_portfolio_shares = safe_integer()
     suggested_portfolio_change = safe_integer()
@@ -401,6 +413,7 @@ class FundVersionSerializer(serializers.ModelSerializer):
             "budget",
             "budget_delta",
             "confidence_percentage",
+            "previous_confidence_percentage",
             "remaining_shares",
             "suggested_portfolio_shares",
             "suggested_portfolio_change",
@@ -422,9 +435,18 @@ class FundVersionSerializer(serializers.ModelSerializer):
             "end_value",
             "trade_window_as_of",
             "trade_window_days",
+            "previous_confidence_percentage",
             "created_at",
             "updated_at",
         ]
+
+    def get_previous_confidence_percentage(
+        self, obj: FundVersion
+    ) -> decimal.Decimal | None:
+        index = self.context.get("previous_confidence_index")
+        if index is None:
+            return None
+        return index.previous_fund_confidence(obj)
 
     def get_trade_window_as_of(self, obj: FundVersion) -> datetime.date:
         _ = obj

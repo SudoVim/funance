@@ -58,7 +58,9 @@ Summary table
    * - 5
      - Confidence change vs previous version
      - Partial
-     - History list exists; no deltas or parent snapshot fields.
+     - Slices B/C shipped: ``previous_confidence_percentage`` and
+       ``previous_position_confidence_percentage``; integer deltas and
+       slice A remain UI-side from history or client diff.
    * - 6
      - Commit (lock) portfolio version
      - Missing
@@ -290,34 +292,25 @@ Current codebase (verified)
 * **Portfolio version nest:** ``PortfolioFundVersionSerializer`` / allocations
   omit confidence fields (``funds/serializers.py``; ``docs/api.rst``).
 
-Proposed backend PR — confidence deltas vs prior snapshot
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend slices B and C — **shipped**
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-* **Option A (smaller):** Extend ``FundVersionAllocationSerializer`` (active
-  version retrieve only) with read-only
-  ``previous_weekly_confidence``, ``previous_monthly_confidence``,
-  ``previous_quarterly_confidence``, and ``*_delta`` integers, resolved by
-  loading the parent ``FundVersion``'s allocation for the same ``ticker`` (if
-  parent missing, null deltas).
-* **Option B:** Extend history serializer with ``delta_*`` vs prior row in the
-  ordered list (better for charts; client can already diff Option B in UI from
-  existing history endpoint).
-
-Recommend **Option A** for the active editing screen; document Option B as
-optional client-side from existing history.
-
-* **N+1 / payload shape:** ``FundVersionAllocationSerializer`` is nested under
-  ``fund_versions`` (including ``portfolio_versions``). Parent lookups for
-  Option A must use ``select_related("version__parent")`` and prefetch parent
-  allocations by ticker, **or** a dedicated "active editing" embed serializer so
-  ``portfolio_versions`` retrieve does not pay per-allocation parent queries.
-* **Files:** ``funds/serializers.py`` or ``funds/confidence_history.py`` helper,
-  ``funds/api.py`` queryset prefetch, ``funds/test_api.py``, ``docs/api.rst``.
-  Fund-level rollup deltas can mirror allocation math in a follow-up slice.
-* **Tests:** Parent version with lower confidence → positive delta; new ticker in
-  version → null previous; closed version read-only unchanged.
-* **funance-ui:** Show ± next to sliders on fund version page; use history API
-  for sparklines.
+* **Fields:** ``FundVersionSerializer.previous_confidence_percentage`` and
+  ``FundVersionAllocationSerializer.previous_position_confidence_percentage``.
+  Rolled-up decimals matching ``confidence_percentage`` /
+  ``position_confidence_percentage``, not raw weekly/monthly/quarterly ints.
+  Previous snapshot is the same ``fund`` (and ticker) on
+  ``portfolio_version.parent`` (prior rebalance), not the previous calendar
+  week.
+* **Resolution:** ``funds/previous_confidence.py`` loads parent portfolio
+  versions' fund rows once per request; ``fund_versions`` and
+  ``fund_version_allocations`` (non-history) attach the index in serializer
+  context. Pattern id ``previous-confidence-percentage``.
+* **Out of scope here:** ``portfolio_versions`` nest still omits confidence;
+  integer ``*_delta`` fields and per-period previous ints remain UI-side
+  (diff current vs previous or use history list).
+* **funance-ui:** Area 5 slices B/C can label conviction change on the active
+  fund version editor; sparklines still use history API.
 
 Assumptions
 ^^^^^^^^^^^

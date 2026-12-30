@@ -37,6 +37,7 @@ from funds.version_actions import (
     apply_version_actions,
     preview_version_actions,
 )
+from funds.previous_confidence import previous_confidence_serializer_context
 from holdings.trade_window import (
     parse_as_of,
     trade_window_serializer_context,
@@ -113,6 +114,7 @@ class FundVersionViewSet(
                 "fund__portfolio",
                 "portfolio_version",
                 "portfolio_version__portfolio",
+                "portfolio_version__parent",
             )
             .prefetch_related(
                 *(
@@ -148,6 +150,7 @@ class FundVersionViewSet(
         portfolio = instance.fund.portfolio
         portfolio_ids: set[object] = {portfolio.pk} if portfolio is not None else set()
         context.update(trade_window_serializer_context(as_of, portfolio_ids))
+        context.update(previous_confidence_serializer_context(fund_versions=[instance]))
         serializer = self.get_serializer(instance, context=context)
         return Response(serializer.data)
 
@@ -160,6 +163,7 @@ class FundVersionViewSet(
             context = self.get_serializer_context()
             as_of = _parse_trade_window_as_of(request)
             context.update(trade_window_serializer_context(as_of, portfolio_ids))
+            context.update(previous_confidence_serializer_context(fund_versions=page))
             serializer = self.get_serializer(page, many=True, context=context)
             return self.get_paginated_response(serializer.data)
 
@@ -167,7 +171,9 @@ class FundVersionViewSet(
         context = self.get_serializer_context()
         as_of = _parse_trade_window_as_of(request)
         context.update(trade_window_serializer_context(as_of, portfolio_ids))
-        serializer = self.get_serializer(queryset, many=True, context=context)
+        fund_versions = list(queryset)
+        context.update(previous_confidence_serializer_context(fund_versions=fund_versions))
+        serializer = self.get_serializer(fund_versions, many=True, context=context)
         return Response(serializer.data)
 
     def _apply(
@@ -185,6 +191,9 @@ class FundVersionViewSet(
         portfolio = fund_version.fund.portfolio
         portfolio_ids: set[object] = {portfolio.pk} if portfolio is not None else set()
         context.update(trade_window_serializer_context(as_of, portfolio_ids))
+        context.update(
+            previous_confidence_serializer_context(fund_versions=[fund_version])
+        )
         return Response(self.get_serializer(fund_version, context=context).data)
 
     @action(detail=True, methods=["post"])
@@ -315,10 +324,12 @@ class FundVersionAllocationViewSet(
             )
         else:
             queryset = (
-                queryset.select_related(
+                queryset                .select_related(
                     "ticker",
                     "version",
                     "version__fund__portfolio",
+                    "version__portfolio_version",
+                    "version__portfolio_version__parent",
                 )
                 .prefetch_related(*FundVersionAllocation.Prefetch.PositionValue)
                 .order_by("-shares")
@@ -343,6 +354,7 @@ class FundVersionAllocationViewSet(
                 _portfolio_ids_from_allocations(allocations),
             )
         )
+        context.update(previous_confidence_serializer_context(allocations=allocations))
         return context
 
     @override

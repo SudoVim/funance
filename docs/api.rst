@@ -32,8 +32,17 @@ Funds, from ``funds/api.py``:
   actions: ``apply_portfolio_share_action``, ``apply_version_actions``,
   ``preview_version_actions``, ``allocate_from_positions``,
   ``reset_portfolio_to_value``.
-  ``FundVersionSerializer`` includes ``confidence_percentage`` and
+  ``FundVersionSerializer`` includes ``confidence_percentage``,
+  read-only ``previous_confidence_percentage`` (rolled-up fund
+  conviction on the prior portfolio version in the ``parent`` chain,
+  same decimal shape as ``confidence_percentage``, or ``null`` when
+  there is no parent portfolio version or no matching fund row), and
   nested allocations with ``version_action`` and ``modify_shares``.
+  Each nested allocation includes read-only
+  ``previous_position_confidence_percentage`` (that ticker's rolled-up
+  position conviction on the parent fund version, or ``null`` when the
+  ticker was not allocated there). These fields are not on confidence
+  history list or on ``portfolio_versions`` nest payloads.
   ``POST /api/v1/fund_versions/{id}/preview_version_actions/`` is a
   dry run of ``apply_version_actions``. An empty body previews the
   saved plan. The optional body is
