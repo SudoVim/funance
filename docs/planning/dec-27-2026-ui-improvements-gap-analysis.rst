@@ -176,6 +176,21 @@ Assumptions
 Item 3 — Position actions, sales, available, and generations in UI
 ------------------------------------------------------------------
 
+Backend slices A and B (structured version-window activity) — **Done**
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+* **Shipped:** ``GET /api/v1/portfolio_versions/{id}/activity/`` returns
+  structured ``actions``, ``sales`` (FIFO ``HoldingAccountSale`` lots), and
+  ``generations`` for the portfolio version date window. Optional query
+  ``fund`` (fund UUID on that version) and ``ticker`` (case-insensitive symbol)
+  filter rows for funance-ui Area 3 slices A and B without N+1. Active versions
+  cap the window at local today; closed versions use ``ended_at``. Rows reuse
+  ``funds/portfolio/version_summary.py`` action and generation aggregation;
+  ``version_summary`` prose is unchanged. Contract and assumptions are in
+  :doc:`../api`.
+* **funance-ui:** Area 3 slice A — version activity panel; slice B — per-position
+  activity via ``?fund=`` and ``?ticker=`` on one request per fund version.
+
 Current codebase (verified)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

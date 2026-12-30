@@ -152,6 +152,34 @@ Funds, from ``funds/api.py``:
   cost basis is market-value change minus that cost-basis change.
   Rollover-day boundaries and the rest of the assumptions are on
   :doc:`funds`. Pattern id ``symbol-rename-mapping``.
+  ``GET /api/v1/portfolio_versions/{id}/activity/`` returns structured
+  brokerage ledger rows for that version's date window so the UI does not
+  parse ``version_summary`` prose. Optional query ``fund`` (UUID of a
+  ``Fund`` on this portfolio version) and ``ticker`` (case-insensitive
+  symbol) narrow ``actions``, ``sales``, and ``generations`` in one
+  response. Another owner's version returns 404. An unknown ``fund`` on
+  this version returns 404. The payload has ``portfolio_version_id``,
+  ``active``, ``started_at``, ``ended_at`` (model datetimes, ISO),
+  ``window_start`` and ``window_end`` (inclusive calendar bounds used to
+  filter rows, ``YYYY-MM-DD``), and three arrays:
+
+  * ``actions`` — synced ``HoldingAccountAction`` rows (``buy`` and
+    ``sell``, including dividend reinvest buys). Each object has
+    ``ticker``, ``date``, ``action``, ``quantity``, ``price``,
+    ``notional``, and ``funds`` (``{id, name}`` for funds that allocated
+    this ticker on this portfolio version).
+  * ``sales`` — FIFO ``HoldingAccountSale`` lots: ``ticker``,
+    ``sale_date``, ``quantity``, ``sale_price``, ``proceeds``,
+    ``purchase_date``, ``purchase_price``, ``realized_gain``, ``funds``.
+  * ``generations`` — cash events (dividends, cap gains, fees, etc.):
+    ``ticker``, ``date``, ``event``, ``amount``, ``cost_basis``,
+    ``funds``.
+
+  Closed versions use ``ended_at`` as ``window_end``. The active version
+  uses ``django.utils.timezone.localdate()`` when ``ended_at`` is null.
+  Unfiltered lists include all portfolio holding-account rows in the
+  window (same scope as ``portfolio_version_report``). Implementation:
+  ``funds/portfolio/version_activity.py``.
 
 Tickers, from ``tickers/api.py``:
 
