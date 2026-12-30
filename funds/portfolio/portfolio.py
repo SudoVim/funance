@@ -3,6 +3,7 @@ from decimal import Decimal
 
 import pytz
 from django.db.models import prefetch_related_objects
+from django.utils import timezone
 
 from django_helpers.prefetch import prefetch
 from funds.funds import activate, create_new_version
@@ -11,6 +12,24 @@ from funds.portfolio.models import Portfolio, PortfolioVersion
 from funds.portfolio.version_summary import write_version_summary
 from tickers.models import Ticker
 from tickers.tickers import query_daily, query_info
+
+
+def planning_writes_allowed(portfolio: Portfolio) -> bool:
+    active = portfolio.active_version
+    if active is None:
+        return True
+    return active.committed_at is None
+
+
+def commit_version(self: PortfolioVersion) -> PortfolioVersion:
+    portfolio = self.portfolio
+    active = portfolio.active_version
+    if active is None or active.pk != self.pk:
+        raise ValueError("Only the portfolio's active version can be committed.")
+    if self.committed_at is None:
+        self.committed_at = timezone.now()
+        self.save(update_fields=["committed_at", "updated_at"])
+    return self
 
 
 def update_tickers(self: Portfolio) -> None:

@@ -292,6 +292,8 @@ class PortfolioVersion(models.Model):
         editable=False,
     )
 
+    committed_at = models.DateTimeField(blank=True, null=True)
+
     fund_versions: QuerySet["FundVersion"]  # pyright: ignore[reportUninitializedInstanceVariable]
 
     class Meta:

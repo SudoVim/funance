@@ -26,7 +26,12 @@ from funds.portfolio.models import (
     PortfolioWeek,
 )
 from funds.portfolio.performance import sync_performance
-from funds.portfolio.portfolio import create_new_versions, update_tickers
+from funds.portfolio.portfolio import (
+    commit_version,
+    create_new_versions,
+    planning_writes_allowed,
+    update_tickers,
+)
 from funds.portfolio.version_activity import (
     fund_in_portfolio_version,
     portfolio_version_activity,
@@ -61,6 +66,24 @@ from .serializers import (
     PreviewVersionActionsResponseSerializer,
     ShoppingListCheckRequestSerializer,
 )
+
+PLANNING_LOCKED_DETAIL = (
+    "Cannot change planning while the active portfolio version is committed."
+)
+
+
+def _planning_locked_response() -> Response:
+    return Response(
+        {"detail": PLANNING_LOCKED_DETAIL},
+        status=status.HTTP_400_BAD_REQUEST,
+    )
+
+
+def _planning_locked_for_fund_version(fund_version: FundVersion) -> bool:
+    portfolio = fund_version.fund.portfolio
+    if portfolio is None:
+        return False
+    return not planning_writes_allowed(portfolio)
 
 
 class FundViewSet(
@@ -190,6 +213,8 @@ class FundVersionViewSet(
 
     @override
     def update(self, request: Request, *args: object, **kwargs: object) -> Response:
+        if _planning_locked_for_fund_version(self.get_object()):
+            return _planning_locked_response()
         response = super().update(request, *args, **kwargs)
         if response.status_code == status.HTTP_200_OK:
             instance = self.get_object()
@@ -202,6 +227,8 @@ class FundVersionViewSet(
         self, request: Request, action: Callable[[FundVersion], None]
     ) -> Response:
         fund_version = self.get_object()
+        if _planning_locked_for_fund_version(fund_version):
+            return _planning_locked_response()
         try:
             action(fund_version)
         except (AssertionError, ZeroDivisionError) as exc:
@@ -237,6 +264,8 @@ class FundVersionViewSet(
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        if _planning_locked_for_fund_version(fund_version):
+            return _planning_locked_response()
         serializer = PreviewVersionActionsRequestSerializer(data=request.data)
         _ = serializer.is_valid(raise_exception=True)
         overrides = [
@@ -410,6 +439,8 @@ class FundVersionAllocationViewSet(
                 {"detail": ("Cannot update an allocation on a closed fund version.")},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        if _planning_locked_for_fund_version(allocation.version):
+            return _planning_locked_response()
         response = super().update(request, *args, **kwargs)
         if response.status_code == status.HTTP_200_OK:
             allocation = self.get_object()
@@ -426,6 +457,8 @@ class FundVersionAllocationViewSet(
                 {"detail": ("Cannot delete an allocation on a closed fund version.")},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        if _planning_locked_for_fund_version(allocation.version):
+            return _planning_locked_response()
         return super().destroy(request, *args, **kwargs)
 
 
@@ -529,6 +562,8 @@ class PortfolioViewSet(
                     )
                 }
             )
+        if not planning_writes_allowed(portfolio):
+            return _planning_locked_response()
         return Response(
             save_shopping_list_check(
                 active_version,
@@ -663,6 +698,22 @@ class PortfolioVersionViewSet(
         instance = self.get_object()
         attach_cost_books([instance])
         serializer = self.get_serializer(instance)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=["post"])
+    def commit(self, request: Request, pk: str | None = None) -> Response:
+        version = self.get_object()
+        portfolio = version.portfolio
+        active = portfolio.active_version
+        if active is None or active.pk != version.pk:
+            return Response(
+                {"detail": "Only the portfolio's active version can be committed."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        _ = commit_version(version)
+        version.refresh_from_db()
+        attach_cost_books([version])
+        serializer = self.get_serializer(version)
         return Response(serializer.data)
 
     @action(detail=True, methods=["get"])

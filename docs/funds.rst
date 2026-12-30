@@ -327,6 +327,9 @@ Assumptions:
   ``active_version``. A missing, unknown, or non-active
   ``portfolio_version`` is 400. A closed version is a historical
   snapshot; the live list is the active one.
+* When the active portfolio version has ``committed_at`` set,
+  ``PUT .../shopping_list/checks/`` is 400. Pattern id
+  ``portfolio-version-commit``.
 * ``side`` is ``SELL`` or ``BUY``, matching the GET payload.
   ``ticker`` is a known ``Ticker.symbol``, matched
   case-insensitively. ``checked`` is a JSON boolean.
