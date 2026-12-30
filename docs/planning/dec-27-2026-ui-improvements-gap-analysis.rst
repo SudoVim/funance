@@ -287,8 +287,9 @@ Current codebase (verified)
   ``fund`` **or** ``ticker`` is present (OR). The intended history contract is
   **both** query params together; ``?ticker=`` alone is not the supported chart
   path (see ``test_confidence_history_filters_by_fund_and_ticker``).
-* **Parent chain:** ``FundVersion.parent`` links version snapshots
-  (``funds/models.py``); not exposed as "previous confidence" on retrieve.
+* **Parent chain:** ``PortfolioVersion.parent`` is the prior rebalance;
+  ``FundVersion.parent`` links fund snapshots (``funds/models.py``). Shipped
+  ``previous_*_percentage`` fields resolve via ``portfolio_version.parent``.
 * **Portfolio version nest:** ``PortfolioFundVersionSerializer`` / allocations
   omit confidence fields (``funds/serializers.py``; ``docs/api.rst``).
 
@@ -315,12 +316,13 @@ Backend slices B and C — **shipped**
 Assumptions
 ^^^^^^^^^^^
 
-* "Previous version" means **`FundVersion.parent`** allocation for the same
-  ticker, not the previous **portfolio** version calendar window. If the product
-  wants portfolio-version boundaries instead, use history API ordered by
-  ``started_at`` and take the prior row (document if Michael prefers that).
-* Deltas are simple integer differences (not weighted ``confidence_percentage``
-  rollback).
+* "Previous version" means the same ``fund`` (and ``ticker`` for positions) on
+  ``portfolio_version.parent``—the prior rebalance in the portfolio version
+  chain—not the previous calendar week. ``FundVersion.parent`` aligns after
+  ``create_new_versions`` but the API resolves via ``portfolio_version.parent``.
+  History ordered by ``started_at`` remains available for longer charts.
+* Rolled-up ``previous_*_percentage`` decimals are exposed; integer period deltas
+  and ``*_delta`` fields are UI-side (diff current vs previous or history list).
 
 Item 6 — Commit (lock) portfolio version so it cannot be edited
 ---------------------------------------------------------------

@@ -54,9 +54,12 @@ Funds, from ``funds/api.py``:
   with ``id``, ``ticker``, ``budget``, ``budget_delta``, and
   ``budget_delta_shares``. A closed fund version (``active=False``)
   returns 400. Another owner's version returns 404.
-  Retrieve and list prefetch this version's positions, the live
-  portfolio funds, and the linked portfolio version's fund versions
-  so those computed fields do not N+1.
+  Retrieve, list, and successful PATCH prefetch trade-window and
+  previous-confidence context so nested ``previous_*`` fields are not
+  ``null``. Parent snapshot rows load with ``fund__owner`` and
+  ``fund__portfolio`` filters. Retrieve and list prefetch this
+  version's positions, the live portfolio funds, and the linked
+  portfolio version's fund versions so those computed fields do not N+1.
   Optional query ``as_of=YYYY-MM-DD`` on list, retrieve, and apply
   detail ``POST`` actions sets the trade-window anchor. When omitted,
   ``trade_window_as_of`` defaults to ``django.utils.timezone.localdate()``

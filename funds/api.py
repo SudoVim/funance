@@ -2,6 +2,7 @@ import datetime
 from collections.abc import Callable
 
 from django.db.models import QuerySet
+from django_helpers.prefetch import prefetch
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
@@ -13,7 +14,6 @@ from rest_framework.serializers import BaseSerializer
 from typing_extensions import override
 
 from api.query import filter_bool, filter_uuid
-from django_helpers.prefetch import prefetch
 from funds.funds import allocate_from_position, reset_portfolio_to_value
 from funds.models import Fund, FundVersion, FundVersionAllocation
 from funds.portfolio.available_interest import portfolio_interest, ticker_interest
@@ -142,15 +142,31 @@ class FundVersionViewSet(
         queryset = filter_uuid(queryset, self.request, "portfolio_version")
         return filter_bool(queryset, self.request, "active")
 
+    def _fund_version_read_context(
+        self,
+        request: Request,
+        fund_versions: list[FundVersion] | QuerySet[FundVersion],
+    ) -> dict[str, object]:
+        context = self.get_serializer_context()
+        as_of = _parse_trade_window_as_of(request)
+        context.update(
+            trade_window_serializer_context(
+                as_of,
+                _portfolio_ids_from_fund_versions(fund_versions),
+            )
+        )
+        context.update(
+            previous_confidence_serializer_context(
+                fund_versions=fund_versions,
+                owner=self.request.user,
+            )
+        )
+        return context
+
     @override
     def retrieve(self, request: Request, *args: object, **kwargs: object) -> Response:
         instance = self.get_object()
-        context = self.get_serializer_context()
-        as_of = _parse_trade_window_as_of(request)
-        portfolio = instance.fund.portfolio
-        portfolio_ids: set[object] = {portfolio.pk} if portfolio is not None else set()
-        context.update(trade_window_serializer_context(as_of, portfolio_ids))
-        context.update(previous_confidence_serializer_context(fund_versions=[instance]))
+        context = self._fund_version_read_context(request, [instance])
         serializer = self.get_serializer(instance, context=context)
         return Response(serializer.data)
 
@@ -159,24 +175,24 @@ class FundVersionViewSet(
         queryset = self.filter_queryset(self.get_queryset())
         page = self.paginate_queryset(queryset)
         if page is not None:
-            portfolio_ids = _portfolio_ids_from_fund_versions(page)
-            context = self.get_serializer_context()
-            as_of = _parse_trade_window_as_of(request)
-            context.update(trade_window_serializer_context(as_of, portfolio_ids))
-            context.update(previous_confidence_serializer_context(fund_versions=page))
+            context = self._fund_version_read_context(request, page)
             serializer = self.get_serializer(page, many=True, context=context)
             return self.get_paginated_response(serializer.data)
 
-        portfolio_ids = _portfolio_ids_from_fund_versions(queryset)
-        context = self.get_serializer_context()
-        as_of = _parse_trade_window_as_of(request)
-        context.update(trade_window_serializer_context(as_of, portfolio_ids))
         fund_versions = list(queryset)
-        context.update(
-            previous_confidence_serializer_context(fund_versions=fund_versions)
-        )
+        context = self._fund_version_read_context(request, fund_versions)
         serializer = self.get_serializer(fund_versions, many=True, context=context)
         return Response(serializer.data)
+
+    @override
+    def update(self, request: Request, *args: object, **kwargs: object) -> Response:
+        response = super().update(request, *args, **kwargs)
+        if response.status_code == status.HTTP_200_OK:
+            instance = self.get_object()
+            context = self._fund_version_read_context(request, [instance])
+            serializer = self.get_serializer(instance, context=context)
+            return Response(serializer.data)
+        return response
 
     def _apply(
         self, request: Request, action: Callable[[FundVersion], None]
@@ -188,14 +204,7 @@ class FundVersionViewSet(
             detail = str(exc) or "Cannot apply this action."
             return Response({"detail": detail}, status=status.HTTP_400_BAD_REQUEST)
         fund_version = self.get_queryset().get(pk=fund_version.pk)
-        context = self.get_serializer_context()
-        as_of = _parse_trade_window_as_of(request)
-        portfolio = fund_version.fund.portfolio
-        portfolio_ids: set[object] = {portfolio.pk} if portfolio is not None else set()
-        context.update(trade_window_serializer_context(as_of, portfolio_ids))
-        context.update(
-            previous_confidence_serializer_context(fund_versions=[fund_version])
-        )
+        context = self._fund_version_read_context(request, [fund_version])
         return Response(self.get_serializer(fund_version, context=context).data)
 
     @action(detail=True, methods=["post"])
@@ -356,7 +365,12 @@ class FundVersionAllocationViewSet(
                 _portfolio_ids_from_allocations(allocations),
             )
         )
-        context.update(previous_confidence_serializer_context(allocations=allocations))
+        context.update(
+            previous_confidence_serializer_context(
+                allocations=allocations,
+                owner=self.request.user,
+            )
+        )
         return context
 
     @override

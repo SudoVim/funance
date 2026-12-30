@@ -26,6 +26,7 @@ from decimal import Decimal
 
 from django.db.models import prefetch_related_objects
 
+from accounts.models import Account
 from funds.models import FundVersion, FundVersionAllocation
 
 
@@ -99,8 +100,21 @@ def _parent_portfolio_version_ids(
     return parent_ids
 
 
+def _portfolio_ids_for_fund_versions(
+    fund_versions: Iterable[FundVersion],
+) -> set[object]:
+    portfolio_ids: set[object] = set()
+    for fund_version in fund_versions:
+        portfolio = fund_version.fund.portfolio
+        if portfolio is not None:
+            portfolio_ids.add(portfolio.pk)
+    return portfolio_ids
+
+
 def previous_confidence_index_for_fund_versions(
     fund_versions: Iterable[FundVersion],
+    *,
+    owner: Account | None = None,
 ) -> PreviousConfidenceIndex:
     fund_versions = list(fund_versions)
     parent_ids = _parent_portfolio_version_ids(fund_versions)
@@ -111,12 +125,23 @@ def previous_confidence_index_for_fund_versions(
         fund_versions,
         "portfolio_version",
         "portfolio_version__parent",
+        "fund",
+        "fund__portfolio",
     )
 
+    parent_queryset = FundVersion.objects.filter(
+        portfolio_version__pk__in=parent_ids,
+    )
+    if owner is not None:
+        parent_queryset = parent_queryset.filter(fund__owner=owner)
+    portfolio_ids = _portfolio_ids_for_fund_versions(fund_versions)
+    if portfolio_ids:
+        parent_queryset = parent_queryset.filter(fund__portfolio_id__in=portfolio_ids)
+
     parent_fund_versions = list(
-        FundVersion.objects.filter(portfolio_version__pk__in=parent_ids)
-        .select_related("fund", "portfolio_version")
-        .prefetch_related(*FundVersion.Prefetch.PositionPercentage)
+        parent_queryset.select_related("fund", "portfolio_version").prefetch_related(
+            *FundVersion.Prefetch.PositionPercentage
+        )
     )
 
     by_fund_and_portfolio: dict[tuple[object, object], FundVersion] = {}
@@ -132,19 +157,23 @@ def previous_confidence_index_for_fund_versions(
 
 def previous_confidence_index_for_allocations(
     allocations: Iterable[FundVersionAllocation],
+    *,
+    owner: Account | None = None,
 ) -> PreviousConfidenceIndex:
     fund_versions = [allocation.version for allocation in allocations]
-    return previous_confidence_index_for_fund_versions(fund_versions)
+    return previous_confidence_index_for_fund_versions(fund_versions, owner=owner)
 
 
 def previous_confidence_serializer_context(
     fund_versions: Iterable[FundVersion] | None = None,
     allocations: Iterable[FundVersionAllocation] | None = None,
+    *,
+    owner: Account | None = None,
 ) -> dict[str, object]:
     if fund_versions is not None:
-        index = previous_confidence_index_for_fund_versions(fund_versions)
+        index = previous_confidence_index_for_fund_versions(fund_versions, owner=owner)
     elif allocations is not None:
-        index = previous_confidence_index_for_allocations(allocations)
+        index = previous_confidence_index_for_allocations(allocations, owner=owner)
     else:
         index = _EMPTY
     return {"previous_confidence_index": index}

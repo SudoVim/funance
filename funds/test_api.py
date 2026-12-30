@@ -543,18 +543,56 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
     @patch("funds.portfolio.portfolio.write_version_summary.delay")
     def test_previous_confidence_retrieve_query_count_stays_bounded(self, delay):
         _ = delay
+        request = self.factory.get(f"/api/v1/fund_versions/{self.fund_version.pk}")
+        self.authenticate(request)
+        with CaptureQueriesContext(connection) as baseline:
+            response = FundVersionViewSet.as_view({"get": "retrieve"})(
+                request, pk=self.fund_version.pk
+            )
+        self.assertEqual(200, response.status_code)
+        baseline_queries = len(baseline)
+
         new_portfolio_version = create_new_versions(self.portfolio)
         new_fund_version = new_portfolio_version.fund_versions.get(fund=self.fund)
         self._add_sibling_funds()
         request = self.factory.get(f"/api/v1/fund_versions/{new_fund_version.pk}")
         self.authenticate(request)
-        with CaptureQueriesContext(connection) as captured:
+        with CaptureQueriesContext(connection) as with_parent:
             response = FundVersionViewSet.as_view({"get": "retrieve"})(
                 request, pk=new_fund_version.pk
             )
         self.assertEqual(200, response.status_code)
         self.assertIn("previous_confidence_percentage", response.data)
-        self.assertLessEqual(len(captured), 42)
+        self.assertLessEqual(len(with_parent) - baseline_queries, 4)
+
+    @patch("funds.portfolio.portfolio.write_version_summary.delay")
+    def test_fund_version_patch_includes_previous_confidence(self, delay):
+        _ = delay
+        HoldingAccountPosition.objects.get_or_create(
+            holding_account=self.holding_account,
+            ticker_symbol="AAPL",
+            defaults={
+                "ticker": self.ticker,
+                "quantity": Decimal("10"),
+                "cost_basis": Decimal("100"),
+            },
+        )
+        new_portfolio_version = create_new_versions(self.portfolio)
+        new_fund_version = new_portfolio_version.fund_versions.get(fund=self.fund)
+        expected_fund = str(self.fund_version.confidence_percentage)
+
+        request = self.factory.patch(
+            f"/api/v1/fund_versions/{new_fund_version.pk}",
+            {"modify_shares": 30},
+        )
+        self.authenticate(request)
+        response = FundVersionViewSet.as_view({"patch": "partial_update"})(
+            request, pk=new_fund_version.pk
+        )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(
+            expected_fund, str(response.data["previous_confidence_percentage"])
+        )
 
     def test_fund_version_returns_recent_trade_dates_on_allocations(self):
         as_of = datetime.date(2026, 6, 30)
