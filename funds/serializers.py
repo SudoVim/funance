@@ -630,6 +630,7 @@ class PortfolioVersionSerializer(serializers.ModelSerializer):
             "cost_basis_change",
             "value_change_ex_basis",
             "version_summary",
+            "committed_at",
             "fund_versions",
             "created_at",
             "updated_at",

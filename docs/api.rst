@@ -128,6 +128,20 @@ Funds, from ``funds/api.py``:
   check. Purpose and assumptions are on :doc:`funds`.
 * ``portfolio_versions``, ``portfolio_weeks``, ``portfolio_months``,
   ``portfolio_quarters`` — list and retrieve.
+  ``PortfolioVersionSerializer`` includes read-only ``committed_at``
+  (``null`` while planning is open). Committed means
+  ``committed_at is not None``. ``POST /api/v1/portfolio_versions/{id}/commit/``
+  sets ``committed_at`` when that row is the portfolio's ``active_version``.
+  The call is idempotent when already committed. Committing a non-active
+  version is 400. While the active version is committed, planning writes
+  return 400: ``fund_version_allocations`` PATCH and DELETE,
+  ``fund_versions`` PATCH, ``apply_portfolio_share_action``,
+  ``apply_version_actions``, ``allocate_from_positions``,
+  ``reset_portfolio_to_value``, ``preview_version_actions``, and
+  ``PUT /api/v1/portfolios/{id}/shopping_list/checks/``. Read routes,
+  brokerage sync, performance sync, and ``create_new_versions`` are
+  not blocked; the new active version starts with ``committed_at=null``.
+  There is no uncommit API in v1. Pattern id ``portfolio-version-commit``.
   ``PortfolioVersionSerializer`` nests ``fund_versions`` through
   ``PortfolioFundVersionSerializer``. Those nested funds include
   shares, fund ``version_action``, start/end/position value, budget,

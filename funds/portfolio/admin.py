@@ -22,6 +22,7 @@ from funds.portfolio.models import (
 )
 from funds.portfolio.performance import sync_performance
 from funds.portfolio.portfolio import (
+    commit_version,
     create_new_versions,
     reset_shares_to_value,
     update_tickers,
@@ -403,11 +404,13 @@ class PortfolioVersionAdmin(DHModelAdmin[PortfolioVersion]):
         "started_at",
         "ended_at",
         "active",
+        "committed_at",
         "start_value|dollars",
         "end_value|dollars",
         "change_value|dollars",
         "change_percent|percent",
     )
+    change_actions = ("commit_version",)
     readonly_fields = (
         "created_at",
         "updated_at",
@@ -424,8 +427,24 @@ class PortfolioVersionAdmin(DHModelAdmin[PortfolioVersion]):
         "links",
         "action_buttons",
     )
-    change_actions = tuple()
     inlines = (FundVersionInline,)
+
+    def commit_version(self, request: HttpRequest, pk: Any) -> HttpResponse:
+        obj = self.get_object(request, pk)
+        if not obj:
+            self.message_user(
+                request,
+                "Object not found.",
+                level="ERROR",
+            )
+            return self.redirect_referrer(request)
+        try:
+            _ = commit_version(obj)
+        except ValueError as exc:
+            self.message_user(request, str(exc), level="ERROR")
+            return self.redirect_referrer(request)
+        self.message_user(request, "Portfolio version committed.")
+        return self.redirect_referrer(request)
 
     @override
     def get_queryset(self, request: HttpRequest) -> QuerySet[PortfolioVersion]:

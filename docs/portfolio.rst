@@ -21,6 +21,17 @@ notes into this tree. The HTML build is published.
 The method those notes rely on, with no account in it, is
 :doc:`sale-review`.
 
+Commit lock
+-----------
+
+``PortfolioVersion.committed_at`` freezes planning on the portfolio's active
+version. ``POST /api/v1/portfolio_versions/{id}/commit/`` sets it when that
+row is ``portfolio.active_version``. ``planning_writes_allowed`` in
+``funds/portfolio/portfolio.py`` gates allocation, fund-version, apply,
+preview, and shopping-list writes. ``create_new_versions`` is always allowed;
+the successor version starts uncommitted. See :doc:`api` and pattern id
+``portfolio-version-commit``.
+
 New versions
 ------------
 
