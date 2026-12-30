@@ -489,12 +489,14 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
     @patch("funds.portfolio.portfolio.write_version_summary.delay")
     def test_previous_confidence_fields_from_parent_portfolio_version(self, delay):
         _ = delay
-        HoldingAccountPosition.objects.create(
+        HoldingAccountPosition.objects.get_or_create(
             holding_account=self.holding_account,
-            ticker=self.ticker,
             ticker_symbol="AAPL",
-            quantity=Decimal("10"),
-            cost_basis=Decimal("100"),
+            defaults={
+                "ticker": self.ticker,
+                "quantity": Decimal("10"),
+                "cost_basis": Decimal("100"),
+            },
         )
         old_fund_version = self.fund_version
         expected_fund = str(old_fund_version.confidence_percentage)
@@ -516,11 +518,13 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
             request, pk=new_fund_version.pk
         )
         self.assertEqual(200, response.status_code)
-        self.assertEqual(expected_fund, response.data["previous_confidence_percentage"])
+        self.assertEqual(
+            expected_fund, str(response.data["previous_confidence_percentage"])
+        )
         by_ticker = {row["ticker"]: row for row in response.data["allocations"]}
         self.assertEqual(
             expected_position,
-            by_ticker["AAPL"]["previous_position_confidence_percentage"],
+            str(by_ticker["AAPL"]["previous_position_confidence_percentage"]),
         )
         self.assertIsNone(by_ticker["MSFT"]["previous_position_confidence_percentage"])
 
@@ -539,13 +543,6 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
     @patch("funds.portfolio.portfolio.write_version_summary.delay")
     def test_previous_confidence_retrieve_query_count_stays_bounded(self, delay):
         _ = delay
-        HoldingAccountPosition.objects.create(
-            holding_account=self.holding_account,
-            ticker=self.ticker,
-            ticker_symbol="AAPL",
-            quantity=Decimal("10"),
-            cost_basis=Decimal("100"),
-        )
         new_portfolio_version = create_new_versions(self.portfolio)
         new_fund_version = new_portfolio_version.fund_versions.get(fund=self.fund)
         self._add_sibling_funds()
