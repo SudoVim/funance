@@ -31,8 +31,8 @@ from funds.models import FundVersion, FundVersionAllocation
 
 class PreviousConfidenceIndex:
     """
-  Lookup prior-snapshot confidence without per-row queries.
-  """
+    Lookup prior-snapshot confidence without per-row queries.
+    """
 
     def __init__(
         self,
@@ -108,9 +108,9 @@ def previous_confidence_index_for_fund_versions(
     )
 
     parent_fund_versions = list(
-        FundVersion.objects.filter(portfolio_version_id__in=parent_ids).prefetch_related(
-            *FundVersion.Prefetch.PositionPercentage
-        )
+        FundVersion.objects.filter(
+            portfolio_version_id__in=parent_ids
+        ).prefetch_related(*FundVersion.Prefetch.PositionPercentage)
     )
 
     by_fund_and_portfolio = {

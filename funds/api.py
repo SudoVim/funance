@@ -172,7 +172,9 @@ class FundVersionViewSet(
         as_of = _parse_trade_window_as_of(request)
         context.update(trade_window_serializer_context(as_of, portfolio_ids))
         fund_versions = list(queryset)
-        context.update(previous_confidence_serializer_context(fund_versions=fund_versions))
+        context.update(
+            previous_confidence_serializer_context(fund_versions=fund_versions)
+        )
         serializer = self.get_serializer(fund_versions, many=True, context=context)
         return Response(serializer.data)
 
@@ -324,7 +326,7 @@ class FundVersionAllocationViewSet(
             )
         else:
             queryset = (
-                queryset                .select_related(
+                queryset.select_related(
                     "ticker",
                     "version",
                     "version__fund__portfolio",
