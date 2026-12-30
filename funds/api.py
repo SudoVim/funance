@@ -27,6 +27,10 @@ from funds.portfolio.models import (
 )
 from funds.portfolio.performance import sync_performance
 from funds.portfolio.portfolio import create_new_versions, update_tickers
+from funds.portfolio.version_activity import (
+    fund_in_portfolio_version,
+    portfolio_version_activity,
+)
 from funds.portfolio.version_figures import attach_cost_books
 from funds.shopping_list import PREFETCH as SHOPPING_LIST_PREFETCH
 from funds.shopping_list import parse_threshold, save_shopping_list_check
@@ -632,6 +636,25 @@ class PortfolioVersionViewSet(
         attach_cost_books([instance])
         serializer = self.get_serializer(instance)
         return Response(serializer.data)
+
+    @action(detail=True, methods=["get"])
+    def activity(self, request: Request, pk: str | None = None) -> Response:
+        """
+        Structured brokerage actions, FIFO sales, and generations for this
+        version's date window.
+        """
+        version = self.get_object()
+        fund_id = request.query_params.get("fund")
+        ticker = request.query_params.get("ticker")
+        if fund_id is not None and not fund_in_portfolio_version(version, fund_id):
+            raise NotFound()
+        return Response(
+            portfolio_version_activity(
+                version,
+                fund_id=fund_id,
+                ticker=ticker,
+            )
+        )
 
 
 class PortfolioWeekViewSet(

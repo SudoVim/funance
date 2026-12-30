@@ -29,8 +29,12 @@ def _version_date_bounds(
 
 def _actions_during_version(
     version: PortfolioVersion,
+    *,
+    window_end: datetime.date | None | object = ...,
 ) -> QuerySet[HoldingAccountAction]:
     start, end = _version_date_bounds(version)
+    if window_end is not ...:
+        end = cast(datetime.date | None, window_end)
     actions = HoldingAccountAction.objects.filter(
         position__holding_account__portfolio=version.portfolio,
     ).select_related("position")
@@ -43,8 +47,12 @@ def _actions_during_version(
 
 def _generations_during_version(
     version: PortfolioVersion,
+    *,
+    window_end: datetime.date | None | object = ...,
 ) -> QuerySet[HoldingAccountGeneration]:
     start, end = _version_date_bounds(version)
+    if window_end is not ...:
+        end = cast(datetime.date | None, window_end)
     generations = HoldingAccountGeneration.objects.filter(
         position__holding_account__portfolio=version.portfolio,
     ).select_related("position")
@@ -73,11 +81,13 @@ def _funds_by_ticker(version: PortfolioVersion) -> dict[str, list[str]]:
 def _action_rows(
     version: PortfolioVersion,
     funds_by_ticker: dict[str, list[str]],
+    *,
+    window_end: datetime.date | None | object = ...,
 ) -> tuple[list[dict[str, Any]], Decimal, Decimal]:
     rows: list[dict[str, Any]] = []
     buy_total = Decimal("0")
     sell_total = Decimal("0")
-    for action in _actions_during_version(version):
+    for action in _actions_during_version(version, window_end=window_end):
         notional = action.quantity * action.price
         if action.action == HoldingAccountAction.Action.BUY:
             buy_total += notional
@@ -101,10 +111,12 @@ def _action_rows(
 def _generation_rows(
     version: PortfolioVersion,
     funds_by_ticker: dict[str, list[str]],
+    *,
+    window_end: datetime.date | None | object = ...,
 ) -> tuple[list[dict[str, Any]], dict[str, Decimal]]:
     rows: list[dict[str, Any]] = []
     totals: dict[str, Decimal] = {}
-    for generation in _generations_during_version(version):
+    for generation in _generations_during_version(version, window_end=window_end):
         amount = generation.amount
         totals[generation.event] = totals.get(generation.event, Decimal("0")) + amount
         symbol = generation.position.ticker_symbol
@@ -216,6 +228,37 @@ def _allocation_rows(version: PortfolioVersion) -> list[dict[str, Any]]:
             }
         )
     return rows
+
+
+def version_window_date_bounds(
+    version: PortfolioVersion,
+) -> tuple[datetime.date | None, datetime.date | None]:
+    """Inclusive calendar bounds from the portfolio version model."""
+    return _version_date_bounds(version)
+
+
+def version_position_action_rows(
+    version: PortfolioVersion,
+    funds_by_ticker: dict[str, list[str]],
+    *,
+    window_end: datetime.date | None | object = ...,
+) -> tuple[list[dict[str, Any]], Decimal, Decimal]:
+    """Buy and sell share actions during a version window."""
+    return _action_rows(version, funds_by_ticker, window_end=window_end)
+
+
+def version_position_generation_rows(
+    version: PortfolioVersion,
+    funds_by_ticker: dict[str, list[str]],
+    *,
+    window_end: datetime.date | None | object = ...,
+) -> tuple[list[dict[str, Any]], dict[str, Decimal]]:
+    """Cash generations during a version window."""
+    return _generation_rows(version, funds_by_ticker, window_end=window_end)
+
+
+def decimal_string(value: Decimal | None) -> str | None:
+    return _decimal_str(value)
 
 
 def portfolio_version_report(version: PortfolioVersion) -> dict[str, Any]:

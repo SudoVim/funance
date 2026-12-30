@@ -152,6 +152,48 @@ Funds, from ``funds/api.py``:
   cost basis is market-value change minus that cost-basis change.
   Rollover-day boundaries and the rest of the assumptions are on
   :doc:`funds`. Pattern id ``symbol-rename-mapping``.
+  ``GET /api/v1/portfolio_versions/{id}/activity/`` returns structured
+  brokerage ledger rows for that version's date window so the UI does not
+  parse ``version_summary`` prose. Optional query ``fund`` (UUID of a
+  ``Fund`` on this portfolio version) and ``ticker`` (case-insensitive
+  symbol) narrow ``actions``, ``sales``, and ``generations`` in one
+  response. Another owner's version returns 404. A ``fund`` value that is
+  not a UUID, or a UUID that is not a fund on this portfolio version,
+  returns 404 (same as unknown fund). The payload has
+  ``portfolio_version_id``, ``active``, ``started_at``, ``ended_at``
+  (aware datetimes from the model, ISO), ``window_start`` and
+  ``window_end`` (inclusive **calendar** bounds used to filter rows,
+  ``YYYY-MM-DD``). ``window_start`` is ``started_at.date()`` in the
+  server timezone; it can differ from the calendar day shown in
+  ``started_at`` when offsets cross midnight. Use ``window_*`` for row
+  filtering; use ``started_at`` / ``ended_at`` for version metadata.
+
+  Three arrays:
+
+  * ``actions`` — trade blotter: synced ``HoldingAccountAction`` rows
+    (``buy`` and ``sell``, including dividend reinvest buys). Each
+    object has ``ticker``, ``date``, ``action``, ``quantity``,
+    ``price``, ``notional``, and ``funds`` (``{id, name}`` for funds
+    that allocated this ticker on this portfolio version).
+  * ``sales`` — lot detail: FIFO ``HoldingAccountSale`` rows for the same
+    window. Fields: ``ticker``, ``sale_date``, ``quantity``,
+    ``sale_price``, ``proceeds``, ``purchase_date``, ``purchase_price``,
+    ``realized_gain``, ``funds``. A disposal can appear both as an
+    ``action`` with ``sell`` and as one or more ``sales`` lots; treat them
+    as complementary views, not one additive proceeds total.
+  * ``generations`` — cash events (dividends, cap gains, fees, etc.):
+    ``ticker``, ``date``, ``event``, ``amount``, ``cost_basis``,
+    ``funds``.
+
+  Closed versions set ``window_end`` from ``ended_at.date()``. The active
+  version uses ``django.utils.timezone.localdate()`` when ``ended_at`` is
+  null. That cap differs from ``portfolio_version_report``, which has no
+  upper bound while a version is still open. For a **closed** version,
+  unfiltered ``actions`` and ``generations`` match
+  ``portfolio_version_report`` for the same calendar window (fund ids
+  are added on the activity payload). Inactive versions with no
+  ``ended_at`` leave ``window_end`` null and apply no upper date filter.
+  Implementation: ``funds/portfolio/version_activity.py``.
 
 Tickers, from ``tickers/api.py``:
 
