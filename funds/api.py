@@ -1,3 +1,4 @@
+import datetime
 from collections.abc import Callable
 
 from django.db.models import QuerySet
@@ -35,6 +36,10 @@ from funds.version_actions import (
     apply_portfolio_share_action,
     apply_version_actions,
     preview_version_actions,
+)
+from holdings.trade_window import (
+    parse_as_of,
+    trade_window_serializer_context,
 )
 
 from .serializers import (
@@ -130,6 +135,36 @@ class FundVersionViewSet(
         queryset = filter_uuid(queryset, self.request, "portfolio_version")
         return filter_bool(queryset, self.request, "active")
 
+    @override
+    def retrieve(self, request: Request, *args: object, **kwargs: object) -> Response:
+        instance = self.get_object()
+        context = self.get_serializer_context()
+        as_of = _parse_trade_window_as_of(request)
+        portfolio = instance.fund.portfolio
+        portfolio_ids: set[object] = {portfolio.pk} if portfolio is not None else set()
+        context.update(trade_window_serializer_context(as_of, portfolio_ids))
+        serializer = self.get_serializer(instance, context=context)
+        return Response(serializer.data)
+
+    @override
+    def list(self, request: Request, *args: object, **kwargs: object) -> Response:
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            portfolio_ids = _portfolio_ids_from_fund_versions(page)
+            context = self.get_serializer_context()
+            as_of = _parse_trade_window_as_of(request)
+            context.update(trade_window_serializer_context(as_of, portfolio_ids))
+            serializer = self.get_serializer(page, many=True, context=context)
+            return self.get_paginated_response(serializer.data)
+
+        portfolio_ids = _portfolio_ids_from_fund_versions(queryset)
+        context = self.get_serializer_context()
+        as_of = _parse_trade_window_as_of(request)
+        context.update(trade_window_serializer_context(as_of, portfolio_ids))
+        serializer = self.get_serializer(queryset, many=True, context=context)
+        return Response(serializer.data)
+
     def _apply(self, action: Callable[[FundVersion], None]) -> Response:
         fund_version = self.get_object()
         try:
@@ -202,6 +237,33 @@ def _allocation_history_request(request: Request) -> bool:
     return bool(request.query_params.get("fund") or request.query_params.get("ticker"))
 
 
+def _parse_trade_window_as_of(request: Request) -> datetime.date:
+    try:
+        return parse_as_of(request.query_params.get("as_of"))
+    except ValueError as exc:
+        raise ValidationError({"as_of": "Use YYYY-MM-DD."}) from exc
+
+
+def _portfolio_ids_from_fund_versions(
+    fund_versions: list[FundVersion] | QuerySet[FundVersion],
+) -> set[object]:
+    return {
+        version.fund.portfolio.pk
+        for version in fund_versions
+        if version.fund.portfolio is not None
+    }
+
+
+def _portfolio_ids_from_allocations(
+    allocations: list[FundVersionAllocation] | QuerySet[FundVersionAllocation],
+) -> set[object]:
+    return {
+        allocation.version.fund.portfolio.pk
+        for allocation in allocations
+        if allocation.version.fund.portfolio is not None
+    }
+
+
 class FundVersionAllocationViewSet(
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
@@ -241,7 +303,12 @@ class FundVersionAllocationViewSet(
             )
         else:
             queryset = (
-                queryset.select_related("ticker", "version", "version__fund")
+                queryset.select_related(
+                    "ticker",
+                    "version",
+                    "version__fund",
+                    "version__fund__portfolio",
+                )
                 .prefetch_related(*FundVersionAllocation.Prefetch.PositionValue)
                 .order_by("-shares")
             )
@@ -252,6 +319,46 @@ class FundVersionAllocationViewSet(
             queryset = queryset.filter(ticker__symbol__iexact=ticker)
         return queryset
 
+    def _allocation_trade_window_context(
+        self,
+        request: Request,
+        allocations: list[FundVersionAllocation] | QuerySet[FundVersionAllocation],
+    ) -> dict[str, object]:
+        context = self.get_serializer_context()
+        as_of = _parse_trade_window_as_of(request)
+        context.update(
+            trade_window_serializer_context(
+                as_of,
+                _portfolio_ids_from_allocations(allocations),
+            )
+        )
+        return context
+
+    @override
+    def retrieve(self, request: Request, *args: object, **kwargs: object) -> Response:
+        if _allocation_history_request(request):
+            return super().retrieve(request, *args, **kwargs)
+        instance = self.get_object()
+        context = self._allocation_trade_window_context(request, [instance])
+        serializer = self.get_serializer(instance, context=context)
+        return Response(serializer.data)
+
+    @override
+    def list(self, request: Request, *args: object, **kwargs: object) -> Response:
+        if _allocation_history_request(request):
+            return super().list(request, *args, **kwargs)
+
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            context = self._allocation_trade_window_context(request, page)
+            serializer = self.get_serializer(page, many=True, context=context)
+            return self.get_paginated_response(serializer.data)
+
+        context = self._allocation_trade_window_context(request, queryset)
+        serializer = self.get_serializer(queryset, many=True, context=context)
+        return Response(serializer.data)
+
     @override
     def update(self, request: Request, *args: object, **kwargs: object) -> Response:
         allocation = self.get_object()
@@ -260,7 +367,13 @@ class FundVersionAllocationViewSet(
                 {"detail": ("Cannot update an allocation on a closed fund version.")},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        return super().update(request, *args, **kwargs)
+        response = super().update(request, *args, **kwargs)
+        if response.status_code == status.HTTP_200_OK:
+            allocation = self.get_object()
+            context = self._allocation_trade_window_context(request, [allocation])
+            serializer = self.get_serializer(allocation, context=context)
+            return Response(serializer.data)
+        return response
 
     @override
     def destroy(self, request: Request, *args: object, **kwargs: object) -> Response:

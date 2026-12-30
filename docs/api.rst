@@ -48,6 +48,15 @@ Funds, from ``funds/api.py``:
   Retrieve and list prefetch this version's positions, the live
   portfolio funds, and the linked portfolio version's fund versions
   so those computed fields do not N+1.
+  Optional query ``as_of=YYYY-MM-DD`` on ``GET`` list and retrieve sets
+  the trade-window anchor (default today). The response adds read-only
+  ``trade_window_as_of`` (``YYYY-MM-DD``), ``trade_window_days`` (30),
+  and on each nested allocation ``last_buy_on`` and ``last_sell_on``
+  (``YYYY-MM-DD`` or ``null``). Those dates are the most recent
+  realized buy and sell in linked holding accounts for that ticker's
+  symbol inside ``[as_of - 30 days, as_of]`` inclusive calendar dates,
+  after symbol-rename resolution. They are informational; PATCH and
+  apply POSTs are unchanged.
 * ``fund_version_allocations`` — list, retrieve, update, delete.
   Filter with ``version``. ``PATCH`` and ``PUT`` accept
   ``weekly_confidence``, ``monthly_confidence``, and
@@ -72,7 +81,10 @@ Funds, from ``funds/api.py``:
   does not prefetch holding accounts.
   ``GET /api/v1/fund_version_allocations/?version=`` keeps the
   existing allocation serializer, including live position and budget
-  fields.
+  fields and the trade-window dates when ``as_of`` is passed (same
+  semantics as on nested allocations under ``fund_versions``).
+  Confidence-history list with ``fund`` and/or ``ticker`` does not
+  include trade-window fields.
 * ``portfolios`` — list and retrieve. Detail ``POST``:
   ``update_tickers``, ``sync_performance``, ``create_new_versions``.
   Detail ``GET``: ``shopping_list``, ``available_interest``,

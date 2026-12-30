@@ -136,6 +136,18 @@ actions. It assumes those actions are already in one share unit. It
 returns dollars, not the share count the broker showed on that past
 date. Stored historical quantities are current-unit quantities.
 
+``holdings/trade_window.py`` exposes recent buys and sells for the
+fund version UI. It reads the same synced ``HoldingAccountAction`` and
+``HoldingAccountSale`` rows, resolves symbols through
+``HoldingAccountSymbolRename``, and returns the latest buy and sell
+dates inside an inclusive backward window of 30 calendar days ending
+on ``as_of``. That window is not the symmetric ±30 days around a sale
+session in :doc:`sale-review`; pass ``as_of`` from the client when the
+UI anchors on a planned trade date. Sell dates union FIFO ``sale_date``
+values and ``action=sell`` ``purchased_on`` on the same calendar day
+once. Planned fund allocation actions are not trades. The fields are
+informational only.
+
 Statement and activity assumptions:
 
 * The latest statement by ``created_at`` is the opening snapshot.
