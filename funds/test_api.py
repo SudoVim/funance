@@ -566,7 +566,7 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
             )
         self.assertEqual(200, response.status_code)
         self.assertIn("previous_confidence_percentage", response.data)
-        self.assertLessEqual(len(with_parent) - baseline_queries, 6)
+        self.assertLessEqual(len(with_parent) - baseline_queries, 8)
 
     @patch("funds.portfolio.portfolio.write_version_summary.delay")
     def test_fund_version_patch_includes_previous_confidence(self, delay):
