@@ -439,7 +439,7 @@ class PortfolioVersionAdmin(DHModelAdmin[PortfolioVersion]):
             )
             return self.redirect_referrer(request)
         try:
-            commit_version(obj)
+            _ = commit_version(obj)
         except ValueError as exc:
             self.message_user(request, str(exc), level="ERROR")
             return self.redirect_referrer(request)
