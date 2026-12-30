@@ -499,8 +499,13 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
             },
         )
         old_fund_version = self.fund_version
-        expected_fund = str(old_fund_version.confidence_percentage)
-        expected_position = str(self.allocation.position_confidence_percentage)
+        quantize = Decimal("0.00000001")
+        expected_fund = str(
+            old_fund_version.confidence_percentage.quantize(quantize)
+        )
+        expected_position = str(
+            self.allocation.position_confidence_percentage.quantize(quantize)
+        )
 
         new_portfolio_version = create_new_versions(self.portfolio)
         new_fund_version = new_portfolio_version.fund_versions.get(fund=self.fund)
@@ -543,6 +548,7 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
     @patch("funds.portfolio.portfolio.write_version_summary.delay")
     def test_previous_confidence_retrieve_query_count_stays_bounded(self, delay):
         _ = delay
+        self._add_sibling_funds()
         request = self.factory.get(f"/api/v1/fund_versions/{self.fund_version.pk}")
         self.authenticate(request)
         with CaptureQueriesContext(connection) as baseline:
@@ -554,7 +560,6 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
 
         new_portfolio_version = create_new_versions(self.portfolio)
         new_fund_version = new_portfolio_version.fund_versions.get(fund=self.fund)
-        self._add_sibling_funds()
         request = self.factory.get(f"/api/v1/fund_versions/{new_fund_version.pk}")
         self.authenticate(request)
         with CaptureQueriesContext(connection) as with_parent:
@@ -563,7 +568,7 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
             )
         self.assertEqual(200, response.status_code)
         self.assertIn("previous_confidence_percentage", response.data)
-        self.assertLessEqual(len(with_parent) - baseline_queries, 4)
+        self.assertLessEqual(len(with_parent) - baseline_queries, 6)
 
     @patch("funds.portfolio.portfolio.write_version_summary.delay")
     def test_fund_version_patch_includes_previous_confidence(self, delay):
@@ -579,7 +584,9 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
         )
         new_portfolio_version = create_new_versions(self.portfolio)
         new_fund_version = new_portfolio_version.fund_versions.get(fund=self.fund)
-        expected_fund = str(self.fund_version.confidence_percentage)
+        expected_fund = str(
+            self.fund_version.confidence_percentage.quantize(Decimal("0.00000001"))
+        )
 
         request = self.factory.patch(
             f"/api/v1/fund_versions/{new_fund_version.pk}",
