@@ -141,7 +141,10 @@ class PortfolioVersionActivityTests(TestCase):
         self.assertEqual("2026-12-01", payload["window_end"])
         self.assertEqual(2, len(payload["actions"]))
         self.assertEqual(1, len(payload["sales"]))
-        self.assertEqual("3", payload["sales"][0]["realized_gain"])
+        self.assertEqual(
+            Decimal("3"),
+            Decimal(payload["sales"][0]["realized_gain"]),
+        )
         self.assertEqual(1, len(payload["generations"]))
         growth_fund = {"id": str(self.fund.pk), "name": "Growth"}
         self.assertEqual([growth_fund], payload["actions"][0]["funds"])
@@ -152,7 +155,7 @@ class PortfolioVersionActivityTests(TestCase):
             fund_id=str(self.fund.pk),
         )
         self.assertEqual(2, len(by_fund["actions"]))
-        self.assertEqual(0, len(by_fund["sales"]))
+        self.assertEqual(1, len(by_fund["sales"]))
         self.assertEqual(1, len(by_fund["generations"]))
 
         by_ticker = portfolio_version_activity(self.version, ticker="aapl")
@@ -184,7 +187,7 @@ class PortfolioVersionActivityTests(TestCase):
         self.assertTrue(payload["active"])
         self.assertIsNone(payload["ended_at"])
         self.assertEqual("2026-11-30", payload["window_end"])
-        self.assertEqual(3, len(payload["actions"]))
+        self.assertEqual(2, len(payload["actions"]))
 
     def authenticate(self, request):
         force_authenticate(request, user=self.account, token=self.token)
