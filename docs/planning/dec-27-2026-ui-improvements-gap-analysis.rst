@@ -66,8 +66,8 @@ Summary table
        no ``committed_at`` lock.
    * - 7
      - Ticker shares in a fund
-     - Partial
-     - On allocation serializer when UI loads allocations; not on slim portfolio-version nest.
+     - **Done** (portfolio nest)
+     - ``PortfolioAllocationValueSerializer`` includes allocation ``shares``; brokerage ``position_shares`` still on ``fund_versions`` only.
 
 Item 1 — Total fund shares not visible
 --------------------------------------
@@ -428,23 +428,21 @@ Current codebase (verified)
   ``ticker_symbol``, value snapshots, ``position_value``, ``cost_basis``; **no**
   ``shares`` or ``position_shares`` (``docs/api.rst``).
 
-Proposed backend PR — optional (only if UI uses portfolio version payload)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend slice A (dashboard fund allocation) — **Done**
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-* **Scope:** Add ``shares`` and ``position_shares`` to
-  ``PortfolioAllocationValueSerializer`` **or** document that the UI must load
-  ``fund_versions`` for the same ``portfolio_version`` filter (data already
-  there).
-* **Files:** ``funds/serializers.py``, ``funds/test_api.py``, ``docs/api.rst``.
-* **Tests:** Portfolio version retrieve includes allocation ``shares``.
-* **funance-ui:** Prefer ``fund_versions`` for editing screens; portfolio
-  version history may need serializer extension.
+* **Shipped:** ``shares`` on ``PortfolioAllocationValueSerializer``
+  (``GET /api/v1/portfolio_versions`` → ``fund_versions`` → ``allocations``).
+* **Not on nest:** ``position_shares`` remains on ``FundVersionAllocationSerializer``
+  / ``fund_versions`` retrieve only (funance-ui slice B).
+* **funance-ui:** Area 7 slice A can label each nested allocation with integer
+  fund shares from ``allocation.shares``.
 
 Assumptions
 ^^^^^^^^^^^
 
-* Michael wants **both** allocation ``shares`` and brokerage ``position_shares``
-  visible (label per :doc:`../funds`).
+* Dashboard fund allocation needs **allocation** ``shares`` (fund units), not
+  brokerage ``position_shares`` (see funance-ui Area 7 slice A).
 * If the gap is only on the fund **list** card, item 1's ``FundSerializer``
   extension does not add per-ticker counts — ticker counts require allocation
   payload or a new aggregate field (out of scope unless requested).

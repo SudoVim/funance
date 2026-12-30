@@ -99,10 +99,13 @@ Funds, from ``funds/api.py``:
   shares, fund ``version_action``, start/end/position value, budget,
   and allocation value snapshots. They omit ``confidence_percentage``.
   Nested allocations are ``PortfolioAllocationValueSerializer``:
-  ``ticker_symbol``, ``start_value``, ``end_value``,
-  ``position_value``, and ``cost_basis``. They omit allocation
-  ``version_action`` and ``modify_shares``. A client that needs
-  those fields lists ``GET /api/v1/fund_versions/?portfolio_version=``.
+  ``ticker_symbol``, ``shares`` (fund allocation units for that ticker),
+  ``start_value``, ``end_value``, ``position_value``, and ``cost_basis``.
+  They omit brokerage ``position_shares``, allocation
+  ``version_action``, and ``modify_shares``. A client that needs
+  brokerage quantities or editing fields lists
+  ``GET /api/v1/fund_versions/?portfolio_version=`` or retrieves one
+  ``fund_versions/{id}/``.
   ``position_value`` on a fund or allocation is live holdings, even
   after the portfolio version has closed. A closed version's frozen
   fund value is ``end_value``. The same payload includes
