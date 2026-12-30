@@ -170,7 +170,9 @@ class FundVersionViewSet(
         serializer = self.get_serializer(queryset, many=True, context=context)
         return Response(serializer.data)
 
-    def _apply(self, request: Request, action: Callable[[FundVersion], None]) -> Response:
+    def _apply(
+        self, request: Request, action: Callable[[FundVersion], None]
+    ) -> Response:
         fund_version = self.get_object()
         try:
             action(fund_version)
