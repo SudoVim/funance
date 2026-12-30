@@ -124,9 +124,9 @@ def previous_confidence_index_for_fund_versions(
         portfolio_version = parent_fund_version.portfolio_version
         if portfolio_version is None:
             continue
-        by_fund_and_portfolio[
-            (parent_fund_version.fund.pk, portfolio_version.pk)
-        ] = parent_fund_version
+        by_fund_and_portfolio[(parent_fund_version.fund.pk, portfolio_version.pk)] = (
+            parent_fund_version
+        )
     return PreviousConfidenceIndex(by_fund_and_portfolio)
 
 
