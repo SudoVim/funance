@@ -2,7 +2,6 @@ import datetime
 from collections.abc import Callable
 
 from django.db.models import QuerySet
-from django_helpers.prefetch import prefetch
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
@@ -14,6 +13,7 @@ from rest_framework.serializers import BaseSerializer
 from typing_extensions import override
 
 from api.query import filter_bool, filter_uuid
+from django_helpers.prefetch import prefetch
 from funds.funds import allocate_from_position, reset_portfolio_to_value
 from funds.models import Fund, FundVersion, FundVersionAllocation
 from funds.portfolio.available_interest import portfolio_interest, ticker_interest
