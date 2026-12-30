@@ -24,9 +24,9 @@ from __future__ import annotations
 from collections.abc import Iterable
 from decimal import Decimal
 
+from django.contrib.auth.models import AbstractBaseUser, AnonymousUser
 from django.db.models import prefetch_related_objects
 
-from accounts.models import Account
 from funds.models import FundVersion, FundVersionAllocation
 
 
@@ -114,7 +114,7 @@ def _portfolio_ids_for_fund_versions(
 def previous_confidence_index_for_fund_versions(
     fund_versions: Iterable[FundVersion],
     *,
-    owner: Account | None = None,
+    owner: AbstractBaseUser | AnonymousUser | None = None,
 ) -> PreviousConfidenceIndex:
     fund_versions = list(fund_versions)
     parent_ids = _parent_portfolio_version_ids(fund_versions)
@@ -158,7 +158,7 @@ def previous_confidence_index_for_fund_versions(
 def previous_confidence_index_for_allocations(
     allocations: Iterable[FundVersionAllocation],
     *,
-    owner: Account | None = None,
+    owner: AbstractBaseUser | AnonymousUser | None = None,
 ) -> PreviousConfidenceIndex:
     fund_versions = [allocation.version for allocation in allocations]
     return previous_confidence_index_for_fund_versions(fund_versions, owner=owner)
@@ -168,7 +168,7 @@ def previous_confidence_serializer_context(
     fund_versions: Iterable[FundVersion] | None = None,
     allocations: Iterable[FundVersionAllocation] | None = None,
     *,
-    owner: Account | None = None,
+    owner: AbstractBaseUser | AnonymousUser | None = None,
 ) -> dict[str, object]:
     if fund_versions is not None:
         index = previous_confidence_index_for_fund_versions(fund_versions, owner=owner)

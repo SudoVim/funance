@@ -83,10 +83,7 @@ class PreviousConfidenceDecimalField(SafeDecimalField):
     @override
     def get_attribute(self, instance: Any) -> Any:
         try:
-            parent = self.parent
-            if parent is None:
-                return None
-            index = parent.context.get("previous_confidence_index")
+            index = self.parent.context.get("previous_confidence_index")
             if index is None:
                 return None
             if self._fund_level:
