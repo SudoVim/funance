@@ -486,7 +486,9 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
         self.assertIn("previous_position_confidence_percentage", row)
         self.assertNotIn("version_active", row)
 
-    def test_previous_confidence_fields_from_parent_portfolio_version(self):
+    @patch("funds.portfolio.portfolio.write_version_summary.delay")
+    def test_previous_confidence_fields_from_parent_portfolio_version(self, delay):
+        _ = delay
         HoldingAccountPosition.objects.create(
             holding_account=self.holding_account,
             ticker=self.ticker,
@@ -534,7 +536,9 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
             response.data["allocations"][0]["previous_position_confidence_percentage"]
         )
 
-    def test_previous_confidence_retrieve_query_count_stays_bounded(self):
+    @patch("funds.portfolio.portfolio.write_version_summary.delay")
+    def test_previous_confidence_retrieve_query_count_stays_bounded(self, delay):
+        _ = delay
         HoldingAccountPosition.objects.create(
             holding_account=self.holding_account,
             ticker=self.ticker,

@@ -1,4 +1,5 @@
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.test import TestCase
 
@@ -56,7 +57,9 @@ class PreviousConfidenceIndexTests(TestCase):
         self.portfolio.active_version = self.parent_pv
         self.portfolio.save(update_fields=["active_version"])
 
-    def test_resolves_parent_via_portfolio_version_parent_chain(self):
+    @patch("funds.portfolio.portfolio.write_version_summary.delay")
+    def test_resolves_parent_via_portfolio_version_parent_chain(self, delay):
+        _ = delay
         child_pv = create_new_versions(self.portfolio)
         child_fv = child_pv.fund_versions.get(fund=self.fund)
         index = previous_confidence_index_for_fund_versions([child_fv])
