@@ -66,8 +66,8 @@ class TradeWindowTests(TestCase):
             price=Decimal("1"),
         )
 
-        index = PortfolioTradeWindowIndex(self.portfolio.pk)
-        recent = index.recent_trades_for_symbol("AAPL", self.as_of)
+        index = PortfolioTradeWindowIndex(self.portfolio.pk, self.as_of)
+        recent = index.recent_trades_for_symbol("AAPL")
         self.assertEqual(datetime.date(2026, 5, 31), recent.last_buy_on)
 
     def test_sell_uses_sale_row_and_dedupes_action_on_same_day(self) -> None:
@@ -90,8 +90,8 @@ class TradeWindowTests(TestCase):
             sale_price=Decimal("10"),
         )
 
-        index = PortfolioTradeWindowIndex(self.portfolio.pk)
-        recent = index.recent_trades_for_symbol("AAPL", self.as_of)
+        index = PortfolioTradeWindowIndex(self.portfolio.pk, self.as_of)
+        recent = index.recent_trades_for_symbol("AAPL")
         self.assertEqual(sell_day, recent.last_sell_on)
         self.assertIsNone(recent.last_buy_on)
 
@@ -118,8 +118,8 @@ class TradeWindowTests(TestCase):
             price=Decimal("1"),
         )
 
-        index = PortfolioTradeWindowIndex(self.portfolio.pk)
-        recent = index.recent_trades_for_symbol("OLD", self.as_of)
+        index = PortfolioTradeWindowIndex(self.portfolio.pk, self.as_of)
+        recent = index.recent_trades_for_symbol("OLD")
         self.assertEqual(buy_day, recent.last_buy_on)
 
     def test_ignores_other_portfolio_accounts(self) -> None:
@@ -145,8 +145,8 @@ class TradeWindowTests(TestCase):
             price=Decimal("1"),
         )
 
-        index = PortfolioTradeWindowIndex(self.portfolio.pk)
-        recent = index.recent_trades_for_symbol("AAPL", self.as_of)
+        index = PortfolioTradeWindowIndex(self.portfolio.pk, self.as_of)
+        recent = index.recent_trades_for_symbol("AAPL")
         self.assertIsNone(recent.last_buy_on)
 
     def test_synced_parse_counts_after_reverse_split_rename(self) -> None:
@@ -173,6 +173,6 @@ class TradeWindowTests(TestCase):
             version=version, ticker=old_ticker, shares=1
         )
 
-        index = PortfolioTradeWindowIndex(self.portfolio.pk)
-        recent = index.recent_trades_for_symbol("OLD", self.as_of)
+        index = PortfolioTradeWindowIndex(self.portfolio.pk, self.as_of)
+        recent = index.recent_trades_for_symbol("OLD")
         self.assertEqual(datetime.date(2026, 6, 15), recent.last_buy_on)

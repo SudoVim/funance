@@ -108,7 +108,12 @@ class FundVersionViewSet(
     def get_queryset(self) -> QuerySet[FundVersion]:
         queryset = (
             FundVersion.objects.filter(fund__owner=self.request.user)
-            .select_related("fund", "portfolio_version", "portfolio_version__portfolio")
+            .select_related(
+                "fund",
+                "fund__portfolio",
+                "portfolio_version",
+                "portfolio_version__portfolio",
+            )
             .prefetch_related(
                 *(
                     FundVersion.Prefetch.PositionPercentage
@@ -165,7 +170,7 @@ class FundVersionViewSet(
         serializer = self.get_serializer(queryset, many=True, context=context)
         return Response(serializer.data)
 
-    def _apply(self, action: Callable[[FundVersion], None]) -> Response:
+    def _apply(self, request: Request, action: Callable[[FundVersion], None]) -> Response:
         fund_version = self.get_object()
         try:
             action(fund_version)
@@ -173,19 +178,24 @@ class FundVersionViewSet(
             detail = str(exc) or "Cannot apply this action."
             return Response({"detail": detail}, status=status.HTTP_400_BAD_REQUEST)
         fund_version = self.get_queryset().get(pk=fund_version.pk)
-        return Response(self.get_serializer(fund_version).data)
+        context = self.get_serializer_context()
+        as_of = _parse_trade_window_as_of(request)
+        portfolio = fund_version.fund.portfolio
+        portfolio_ids: set[object] = {portfolio.pk} if portfolio is not None else set()
+        context.update(trade_window_serializer_context(as_of, portfolio_ids))
+        return Response(self.get_serializer(fund_version, context=context).data)
 
     @action(detail=True, methods=["post"])
     def apply_portfolio_share_action(
         self, request: Request, pk: str | None = None
     ) -> Response:
-        return self._apply(apply_portfolio_share_action)
+        return self._apply(request, apply_portfolio_share_action)
 
     @action(detail=True, methods=["post"])
     def apply_version_actions(
         self, request: Request, pk: str | None = None
     ) -> Response:
-        return self._apply(apply_version_actions)
+        return self._apply(request, apply_version_actions)
 
     @action(detail=True, methods=["post"])
     def preview_version_actions(
@@ -224,13 +234,13 @@ class FundVersionViewSet(
     def allocate_from_positions(
         self, request: Request, pk: str | None = None
     ) -> Response:
-        return self._apply(allocate_from_position)
+        return self._apply(request, allocate_from_position)
 
     @action(detail=True, methods=["post"])
     def reset_portfolio_to_value(
         self, request: Request, pk: str | None = None
     ) -> Response:
-        return self._apply(reset_portfolio_to_value)
+        return self._apply(request, reset_portfolio_to_value)
 
 
 def _allocation_history_request(request: Request) -> bool:
@@ -306,7 +316,6 @@ class FundVersionAllocationViewSet(
                 queryset.select_related(
                     "ticker",
                     "version",
-                    "version__fund",
                     "version__fund__portfolio",
                 )
                 .prefetch_related(*FundVersionAllocation.Prefetch.PositionValue)

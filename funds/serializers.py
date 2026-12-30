@@ -14,7 +14,11 @@ from funds.portfolio.models import (
     PortfolioVersion,
     PortfolioWeek,
 )
-from holdings.trade_window import TRADE_WINDOW_DAYS, RecentTradeDates
+from holdings.trade_window import (
+    TRADE_WINDOW_DAYS,
+    RecentTradeDates,
+    default_trade_window_as_of,
+)
 from tickers.models import Ticker
 
 
@@ -183,8 +187,7 @@ class FundVersionAllocationSerializer(serializers.ModelSerializer):
 
     def _recent_trades(self, obj: FundVersionAllocation) -> RecentTradeDates | None:
         indexes = self.context.get("trade_window_indexes")
-        as_of = self.context.get("trade_window_as_of")
-        if not indexes or as_of is None:
+        if not indexes:
             return None
         portfolio = obj.version.fund.portfolio
         if portfolio is None:
@@ -192,8 +195,7 @@ class FundVersionAllocationSerializer(serializers.ModelSerializer):
         index = indexes.get(portfolio.pk)
         if index is None:
             return None
-        days = self.context.get("trade_window_days", TRADE_WINDOW_DAYS)
-        return index.recent_trades_for_symbol(obj.ticker.symbol, as_of, days)
+        return index.recent_trades_for_symbol(obj.ticker.symbol)
 
     def get_last_buy_on(self, obj: FundVersionAllocation) -> datetime.date | None:
         recent = self._recent_trades(obj)
@@ -424,15 +426,16 @@ class FundVersionSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
-    def get_trade_window_as_of(self, obj: FundVersion) -> datetime.date | None:
+    def get_trade_window_as_of(self, obj: FundVersion) -> datetime.date:
         _ = obj
-        return self.context.get("trade_window_as_of")
+        value = self.context.get("trade_window_as_of")
+        if value is None:
+            return default_trade_window_as_of()
+        return value
 
-    def get_trade_window_days(self, obj: FundVersion) -> int | None:
+    def get_trade_window_days(self, obj: FundVersion) -> int:
         _ = obj
-        if "trade_window_days" not in self.context:
-            return None
-        return int(self.context["trade_window_days"])
+        return int(self.context.get("trade_window_days", TRADE_WINDOW_DAYS))
 
     def get_remaining_shares(self, obj: FundVersion) -> int:
         return obj.shares - sum(

@@ -16,25 +16,34 @@ areas:
 This pattern is non-obvious. The fund version UI needs one informational badge per
 position when a symbol was bought or sold recently. That is not the symmetric
 ±30 calendar days around an assumed sale session in `docs/sale-review.rst`. The
-API uses a **backward** window: inclusive `[as_of - 30 days, as_of]`.
+API uses a **backward-only** window: inclusive `[as_of - 30 days, as_of]` (up to
+31 calendar dates when both endpoints count).
 
 Purpose: wash-sale awareness before editing allocation actions—checking the
 30-day window before trading a position.
 
 Assumptions:
 
-- Trades are synced `HoldingAccountAction` and `HoldingAccountSale` rows on
-  holding accounts linked to the portfolio. Planned `version_action` rows are
-  ignored.
-- Buys use `action=buy` and `purchased_on`. Sells union `HoldingAccountSale.sale_date`
-  and `action=sell` `purchased_on`; the same calendar date counts once.
-- Symbol labels follow `symbol-rename-mapping`. One `PortfolioTradeWindowIndex`
-  load per portfolio per request avoids N+1 on nested allocations.
-- Optional query `as_of=YYYY-MM-DD` on `fund_versions` and `fund_version_allocations`
-  GET list/retrieve; default `datetime.date.today()` in the server timezone.
+- **Scope:** all holding accounts on the portfolio. Active and closed fund
+  versions both show **live** synced brokerage dates, not trades clipped to the
+  version's `started_at` / `ended_at`.
+- **Default anchor:** `timezone.localdate()` when `as_of` is omitted (Django
+  `TIME_ZONE`; clients pass `as_of` when the user's local calendar differs).
+- **Counts as buy:** `HoldingAccountAction` with `action=buy` (Fidelity dividend
+  reinvestments parse as buys).
+- **Counts as sell:** union of `HoldingAccountSale.sale_date` and `action=sell`
+  `purchased_on`; same calendar day counted once.
+- **Does not count:** `HoldingAccountGeneration` cash events, Fidelity transfers,
+  splits/mergers, planned `version_action` / `modify_shares`.
+- Symbol labels follow `symbol-rename-mapping`. `PortfolioTradeWindowIndex`
+  filters in SQL to the window, aggregates per position, memoizes per symbol;
+  one index per portfolio per request avoids N+1.
+- Apply detail `POST` responses include the same fields when optional `as_of`
+  is on the request (same as GET retrieve).
 - Fields never block saves.
 
 ## Seen in
 
 `holdings/trade_window.py`. `FundVersionSerializer` / `FundVersionAllocationSerializer`.
-`FundVersionViewSet` and `FundVersionAllocationViewSet` list and retrieve.
+`FundVersionViewSet` and `FundVersionAllocationViewSet` list and retrieve; apply POSTs
+on `FundVersionViewSet`.
