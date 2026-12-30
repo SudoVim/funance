@@ -500,9 +500,7 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
         )
         old_fund_version = self.fund_version
         quantize = Decimal("0.00000001")
-        expected_fund = str(
-            old_fund_version.confidence_percentage.quantize(quantize)
-        )
+        expected_fund = str(old_fund_version.confidence_percentage.quantize(quantize))
         expected_position = str(
             self.allocation.position_confidence_percentage.quantize(quantize)
         )
