@@ -279,6 +279,13 @@ class PortfolioAPITests(PortfolioWorkflowTestCase):
         self.assertEqual("2.00000000", response.data["results"][0]["total_profit"])
 
     def test_portfolio_version_nested_allocations_include_fund_shares(self):
+        HoldingAccountPosition.objects.create(
+            holding_account=self.holding_account,
+            ticker=self.ticker,
+            ticker_symbol="AAPL",
+            quantity=Decimal("12.5"),
+            cost_basis=Decimal("100"),
+        )
         request = self.factory.get(
             f"/api/v1/portfolio_versions/{self.previous_version.pk}"
         )
@@ -291,6 +298,7 @@ class PortfolioAPITests(PortfolioWorkflowTestCase):
         self.assertEqual(1, len(allocations))
         self.assertEqual("AAPL", allocations[0]["ticker_symbol"])
         self.assertEqual(100, allocations[0]["shares"])
+        self.assertEqual(12, allocations[0]["position_shares"])
 
     def test_invalid_active_filter(self):
         request = self.factory.get(

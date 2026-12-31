@@ -30,10 +30,11 @@ Pattern id ``fund-serializer-version-properties``. See :doc:`api`.
 
 On ``GET /api/v1/portfolio_versions``, nested allocations use
 ``PortfolioAllocationValueSerializer``, which includes
-``FundVersionAllocation.shares`` so fund-scope dashboards can show
-how many fund allocation units each ticker holds without loading full
-``fund_versions`` payloads. Brokerage ``position_shares`` is omitted there;
-retrieve a ``fund_version`` when held quantity is needed.
+``FundVersionAllocation.shares`` (fund allocation units) and
+``position_shares`` (brokerage held quantity) so dashboards can show
+allocation and held counts without loading full ``fund_versions``
+payloads. Retrieve a ``fund_version`` when confidence, actions, or
+other allocation fields are needed.
 
 Confidence
 ----------

@@ -507,12 +507,15 @@ class PortfolioAllocationValueSerializer(serializers.ModelSerializer):
     without a second ``fund_versions`` round trip.
 
     Assumptions: ``shares`` is read-only allocation units, not brokerage
-    ``position_shares`` (see ``docs/funds.rst``). Allocations are prefetched
-    with tickers on ``PortfolioVersionViewSet`` querysets, so serializing
-    ``shares`` does not add queries.
+    ``position_shares`` (see ``docs/funds.rst``). ``position_shares`` is the
+    integer sum of held brokerage quantity for that ticker. Allocations are
+    prefetched with tickers on ``PortfolioVersionViewSet`` querysets, and
+    ``FundVersion.Prefetch.PositionValue`` prefetches holding positions, so
+    serializing these fields does not add queries.
     """
 
     ticker_symbol = serializers.CharField(source="ticker.symbol", read_only=True)
+    position_shares = serializers.IntegerField(read_only=True)
     position_value = serializers.DecimalField(
         max_digits=32,
         decimal_places=8,
@@ -529,6 +532,7 @@ class PortfolioAllocationValueSerializer(serializers.ModelSerializer):
         fields = [
             "ticker_symbol",
             "shares",
+            "position_shares",
             "start_value",
             "end_value",
             "position_value",
