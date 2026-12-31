@@ -213,7 +213,13 @@ class FundVersionViewSet(
 
     @override
     def update(self, request: Request, *args: object, **kwargs: object) -> Response:
-        if _planning_locked_for_fund_version(self.get_object()):
+        fund_version = self.get_object()
+        if not fund_version.active:
+            return Response(
+                {"detail": "Cannot update a closed fund version."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if _planning_locked_for_fund_version(fund_version):
             return _planning_locked_response()
         response = super().update(request, *args, **kwargs)
         if response.status_code == status.HTTP_200_OK:
