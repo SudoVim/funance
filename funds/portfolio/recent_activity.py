@@ -247,7 +247,10 @@ def _sale_rows(
     )
     for sale in sales:
         sale_position_id: object = sale.position_id  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType, reportUnknownVariableType]
-        if allowed_position_ids is not None and sale_position_id not in allowed_position_ids:
+        if (
+            allowed_position_ids is not None
+            and sale_position_id not in allowed_position_ids
+        ):
             continue
         symbol = sale.position.ticker_symbol
         proceeds = sale.quantity * sale.sale_price
