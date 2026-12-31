@@ -493,9 +493,7 @@ class FundVersionSerializer(serializers.ModelSerializer):
         return int(self.context.get("trade_window_days", TRADE_WINDOW_DAYS))
 
     def get_remaining_shares(self, obj: FundVersion) -> int:
-        return obj.shares - sum(
-            allocation.shares for allocation in obj.allocations.all()
-        )
+        return obj.remaining_shares
 
 
 class PortfolioAllocationValueSerializer(serializers.ModelSerializer):
