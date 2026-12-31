@@ -206,6 +206,7 @@ class PortfolioCommitAPITests(PortfolioCommitFixture):
             request, pk=self.fund_version.pk
         )
         self.assertEqual(400, response.status_code)
+        self.assertIn("committed", response.data["detail"])
 
     def test_allocate_from_positions_blocked_when_committed(self):
         self.mark_committed()
