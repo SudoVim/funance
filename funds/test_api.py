@@ -819,6 +819,25 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
             FundVersionAllocation.objects.filter(pk=other_allocation.pk).exists()
         )
 
+    def test_cannot_update_a_closed_fund_version(self):
+        self.fund_version.active = False
+        self.fund_version.save(update_fields=["active"])
+        request = self.factory.patch(
+            f"/api/v1/fund_versions/{self.fund_version.pk}",
+            {"modify_shares": 99},
+        )
+        self.authenticate(request)
+        response = FundVersionViewSet.as_view({"patch": "partial_update"})(
+            request, pk=self.fund_version.pk
+        )
+        self.assertEqual(400, response.status_code)
+        self.assertEqual(
+            "Cannot update a closed fund version.",
+            response.data["detail"],
+        )
+        self.fund_version.refresh_from_db()
+        self.assertEqual(25, self.fund_version.modify_shares)
+
     def test_cannot_update_an_allocation_on_a_closed_version(self):
         self.fund_version.active = False
         self.fund_version.save(update_fields=["active"])
