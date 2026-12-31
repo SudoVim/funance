@@ -123,6 +123,15 @@ adjusted quantities and prices.
 ``cost_basis`` is the remaining purchase cost at the event date, as
 parsed then. Later splits do not rewrite stored generations.
 
+The HTTP API exposes account-level ledger rows on
+``GET /api/v1/holding_account_positions/{id}/actions/``,
+``.../sales/``, ``.../generations/``, and ``.../available_lots/``.
+Those endpoints return synced Postgres rows for one position. They do
+not reopen uploaded documents. List
+``GET /api/v1/holding_account_positions`` can filter by
+``ticker`` and ``portfolio`` to find position ids without scanning
+every holding account.
+
 ``sync_positions`` exists so Postgres can answer later questions
 without opening uploaded files. It assumes the parsed ``PositionSet``
 is the full current book for that account. A non-empty parse that no

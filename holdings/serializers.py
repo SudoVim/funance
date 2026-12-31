@@ -6,9 +6,12 @@ from api.fields import RelatedIdField
 
 from .models import (
     HoldingAccount,
+    HoldingAccountAction,
     HoldingAccountCash,
     HoldingAccountDocument,
+    HoldingAccountGeneration,
     HoldingAccountPosition,
+    HoldingAccountSale,
 )
 
 
@@ -137,5 +140,76 @@ class HoldingAccountPositionSerializer(serializers.ModelSerializer):
             "total_profit",
             "created_at",
             "updated_at",
+        ]
+        read_only_fields = fields
+
+
+class HoldingAccountActionSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = HoldingAccountAction
+        fields = [
+            "id",
+            "purchased_on",
+            "action",
+            "quantity",
+            "remaining_quantity",
+            "price",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+
+class HoldingAccountSaleSerializer(serializers.ModelSerializer):
+    profit = serializers.DecimalField(
+        max_digits=32,
+        decimal_places=8,
+        read_only=True,
+    )
+
+    class Meta:
+        model = HoldingAccountSale
+        fields = [
+            "id",
+            "quantity",
+            "purchase_date",
+            "purchase_price",
+            "sale_date",
+            "sale_price",
+            "profit",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+
+class HoldingAccountGenerationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = HoldingAccountGeneration
+        fields = [
+            "id",
+            "date",
+            "event",
+            "amount",
+            "cost_basis",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = fields
+
+
+class HoldingAccountAvailableLotSerializer(serializers.ModelSerializer):
+    """
+    Open buy lot: synced remaining_quantity and lot price.
+    """
+
+    class Meta:
+        model = HoldingAccountAction
+        fields = [
+            "id",
+            "purchased_on",
+            "quantity",
+            "remaining_quantity",
+            "price",
         ]
         read_only_fields = fields

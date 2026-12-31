@@ -9,6 +9,7 @@ from rest_framework.exceptions import ErrorDetail
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from accounts.models import Account
+from funds.models import Portfolio
 from tickers.models import Ticker
 
 from .api import (
@@ -19,9 +20,12 @@ from .api import (
 )
 from .models import (
     HoldingAccount,
+    HoldingAccountAction,
     HoldingAccountCash,
     HoldingAccountDocument,
+    HoldingAccountGeneration,
     HoldingAccountPosition,
+    HoldingAccountSale,
 )
 
 
@@ -444,6 +448,179 @@ class HoldingAccountPositionAPITests(HoldingAccountWorkflowTestCase):
         self.assertEqual(1, response.data["count"])
         self.assertEqual("AAPL", response.data["results"][0]["ticker_symbol"])
         self.assertEqual("2.00000000", response.data["results"][0]["quantity"])
+
+    def test_ticker_filter_case_insensitive(self):
+        HoldingAccountPosition.objects.create(
+            holding_account=self.ha,
+            ticker_symbol="AAPL",
+            quantity=Decimal("1"),
+        )
+        HoldingAccountPosition.objects.create(
+            holding_account=self.ha,
+            ticker_symbol="MSFT",
+            quantity=Decimal("1"),
+        )
+        request = self.factory.get(
+            "/api/v1/holding_account_positions",
+            {"ticker": "aapl"},
+        )
+        self.authenticate(request)
+        response = HoldingAccountPositionViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(1, response.data["count"])
+        self.assertEqual("AAPL", response.data["results"][0]["ticker_symbol"])
+
+    def test_portfolio_filter(self):
+        portfolio = Portfolio.objects.create(owner=self.account, name="Main")
+        self.ha.portfolio = portfolio
+        self.ha.save()
+        HoldingAccountPosition.objects.create(
+            holding_account=self.ha,
+            ticker_symbol="AAPL",
+            quantity=Decimal("1"),
+        )
+        HoldingAccountPosition.objects.create(
+            holding_account=self.other_account,
+            ticker_symbol="AAPL",
+            quantity=Decimal("1"),
+        )
+        request = self.factory.get(
+            "/api/v1/holding_account_positions",
+            {"portfolio": str(portfolio.pk), "ticker": "AAPL"},
+        )
+        self.authenticate(request)
+        response = HoldingAccountPositionViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(1, response.data["count"])
+        self.assertEqual(str(self.ha.pk), response.data["results"][0]["holding_account"])
+
+
+class HoldingAccountPositionLedgerAPITests(HoldingAccountWorkflowTestCase):
+    def setUp(self):
+        super().setUp()
+        self.position = HoldingAccountPosition.objects.create(
+            holding_account=self.ha,
+            ticker_symbol="AAPL",
+            quantity=Decimal("10"),
+        )
+
+    def _get(self, action: str):
+        request = self.factory.get(
+            f"/api/v1/holding_account_positions/{self.position.pk}/{action}/",
+        )
+        self.authenticate(request)
+        return HoldingAccountPositionViewSet.as_view({"get": action})(
+            request,
+            pk=str(self.position.pk),
+        )
+
+    def test_ledger_subroutes_reject_other_owner(self):
+        other_position = HoldingAccountPosition.objects.create(
+            holding_account=self.other_account,
+            ticker_symbol="AAPL",
+            quantity=Decimal("1"),
+        )
+        for action in ("actions", "sales", "generations", "available_lots"):
+            request = self.factory.get(
+                f"/api/v1/holding_account_positions/{other_position.pk}/{action}/",
+            )
+            self.authenticate(request)
+            response = HoldingAccountPositionViewSet.as_view({"get": action})(
+                request,
+                pk=str(other_position.pk),
+            )
+            self.assertEqual(404, response.status_code, action)
+
+    def test_actions_ordered_by_purchased_on(self):
+        later = HoldingAccountAction.objects.create(
+            position=self.position,
+            purchased_on=datetime.date(2026, 2, 1),
+            action=HoldingAccountAction.Action.BUY,
+            quantity=Decimal("1"),
+            price=Decimal("10"),
+        )
+        earlier = HoldingAccountAction.objects.create(
+            position=self.position,
+            purchased_on=datetime.date(2026, 1, 1),
+            action=HoldingAccountAction.Action.SELL,
+            quantity=Decimal("1"),
+            price=Decimal("11"),
+        )
+        response = self._get("actions")
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(2, response.data["count"])
+        self.assertEqual(
+            [str(earlier.pk), str(later.pk)],
+            [row["id"] for row in response.data["results"]],
+        )
+
+    def test_sales_ordered_by_sale_date(self):
+        later = HoldingAccountSale.objects.create(
+            position=self.position,
+            quantity=Decimal("1"),
+            purchase_date=datetime.date(2025, 1, 1),
+            purchase_price=Decimal("10"),
+            sale_date=datetime.date(2026, 2, 1),
+            sale_price=Decimal("12"),
+        )
+        earlier = HoldingAccountSale.objects.create(
+            position=self.position,
+            quantity=Decimal("1"),
+            purchase_date=datetime.date(2025, 1, 1),
+            purchase_price=Decimal("10"),
+            sale_date=datetime.date(2026, 1, 1),
+            sale_price=Decimal("12"),
+        )
+        response = self._get("sales")
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(
+            [str(earlier.pk), str(later.pk)],
+            [row["id"] for row in response.data["results"]],
+        )
+
+    def test_available_lots_exclude_zero_remaining(self):
+        open_lot = HoldingAccountAction.objects.create(
+            position=self.position,
+            purchased_on=datetime.date(2026, 1, 1),
+            action=HoldingAccountAction.Action.BUY,
+            quantity=Decimal("5"),
+            remaining_quantity=Decimal("3"),
+            price=Decimal("100"),
+        )
+        HoldingAccountAction.objects.create(
+            position=self.position,
+            purchased_on=datetime.date(2026, 1, 2),
+            action=HoldingAccountAction.Action.BUY,
+            quantity=Decimal("2"),
+            remaining_quantity=Decimal("0"),
+            price=Decimal("101"),
+        )
+        HoldingAccountAction.objects.create(
+            position=self.position,
+            purchased_on=datetime.date(2026, 1, 3),
+            action=HoldingAccountAction.Action.SELL,
+            quantity=Decimal("1"),
+            price=Decimal("102"),
+        )
+        response = self._get("available_lots")
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(1, response.data["count"])
+        self.assertEqual(str(open_lot.pk), response.data["results"][0]["id"])
+        self.assertEqual("3.00000000", response.data["results"][0]["remaining_quantity"])
+
+    def test_generations_list(self):
+        generation = HoldingAccountGeneration.objects.create(
+            position=self.position,
+            date=datetime.date(2026, 3, 1),
+            event=HoldingAccountGeneration.Event.DIVIDEND,
+            amount=Decimal("1.25"),
+            cost_basis=Decimal("500"),
+        )
+        response = self._get("generations")
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(1, response.data["count"])
+        self.assertEqual(str(generation.pk), response.data["results"][0]["id"])
+        self.assertEqual("dividend", response.data["results"][0]["event"])
 
 
 class HoldingAccountActionAPITests(HoldingAccountWorkflowTestCase):

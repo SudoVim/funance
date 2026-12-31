@@ -254,8 +254,15 @@ Holdings, from ``holdings/api.py``:
   ``update_tickers``.
 * ``holding_account_documents`` — list, retrieve, create, update.
 * ``holding_account_cash`` — list, retrieve, create, update.
-* ``holding_account_positions`` — list and retrieve. ``open=true`` keeps
-  rows with ``quantity`` greater than zero. ``cost_basis`` is the value
+* ``holding_account_positions`` — list and retrieve. Filter list with
+  ``holding_account`` (UUID), ``portfolio`` (UUID on the account's
+  portfolio), ``ticker`` (case-insensitive ``ticker_symbol``), and
+  ``open=true`` (``quantity`` greater than zero). Detail ``GET`` actions:
+  ``actions`` (paginated buy/sell rows),
+  ``sales`` (paginated FIFO lots), ``generations`` (paginated cash
+  events), and ``available_lots`` (paginated open buys with
+  ``remaining_quantity`` greater than zero). Another owner's position
+  returns 404. ``cost_basis`` on retrieve is the value
   ``sync_positions`` stored on the position. As-of remaining cost is
   ``holdings.account.cost_basis_as_of``, which FIFO-replays stored
   actions and resolves a renamed ticker through
