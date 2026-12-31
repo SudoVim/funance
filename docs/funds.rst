@@ -23,8 +23,9 @@ These fields are allocation units. Brokerage size is
 * ``Portfolio.shares`` and ``PortfolioVersion.shares`` default to 10000.
   See :doc:`portfolio`.
 
-``FundSerializer`` exposes several of these through properties on
-``Fund`` that read the active version. They are not columns on ``Fund``.
+``FundSerializer`` exposes ``shares``, ``remaining_shares``,
+``portfolio_shares``, and related figures through properties on ``Fund``
+that read the active version. They are not columns on ``Fund``.
 Pattern id ``fund-serializer-version-properties``. See :doc:`api`.
 
 On ``GET /api/v1/portfolio_versions``, nested allocations use

@@ -41,8 +41,9 @@ Summary table
      - Notes
    * - 1
      - Total fund shares visible
-     - Partial
-     - On ``fund_versions``, not on ``funds`` list payload.
+     - **Done (backend)**
+     - ``GET /api/v1/funds/`` exposes ``shares`` and ``remaining_shares``
+       from ``active_version``; funance-ui display pending.
    * - 2
      - 30-day buy/sell warning
      - **Done (backend)**
@@ -80,32 +81,28 @@ Current codebase (verified)
 * **Model:** ``FundVersion.shares`` — pool of fund allocation units
   (``funds/models.py``, ``PositiveIntegerField``, default 1000). Doc:
   :doc:`../funds`.
-* **Computed:** ``FundVersionSerializer.get_remaining_shares`` —
-  ``shares`` minus sum of allocation ``shares``
-  (``funds/serializers.py``).
+* **Computed:** ``FundVersion.remaining_shares`` and
+  ``FundVersionSerializer.get_remaining_shares`` — ``shares`` minus sum of
+  allocation ``shares`` (``funds/models.py``, ``funds/serializers.py``).
 * **API:** ``GET /api/v1/fund_versions/`` and ``GET /api/v1/fund_versions/{id}/``
   return ``shares``, ``remaining_shares``, and ``portfolio_shares``
   (``funds/api.py`` ``FundVersionViewSet``, ``FundVersionSerializer``).
-* **Gap payload:** ``GET /api/v1/funds/`` uses ``FundSerializer``, which exposes
-  ``portfolio_shares`` (portfolio weight) but **not** ``shares`` or
-  ``remaining_shares``. Those come only from properties on ``Fund`` that mirror
-  ``active_version.portfolio_shares``, not ``active_version.shares``
-  (``funds/models.py`` ``Fund.portfolio_shares``; ``funds/serializers.py``
-  ``FundSerializer``).
+* **API:** ``GET /api/v1/funds/`` list and retrieve use ``FundSerializer`` with
+  read-only ``shares`` and ``remaining_shares`` from ``active_version`` (same
+  pattern as ``portfolio_shares``; PR #173).
 
-Proposed backend PR — expose fund allocation pool on ``funds``
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+Backend slice — **shipped**
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-* **Scope:** Add read-only ``shares`` and ``remaining_shares`` on
-  ``FundSerializer``, sourced from ``active_version`` (same pattern as
-  ``portfolio_shares``). Document in :doc:`../api`.
-* **Files:** ``funds/serializers.py``, ``funds/models.py`` (optional thin
-  ``@property`` helpers on ``Fund``), ``funds/test_api.py``, ``docs/api.rst``.
-* **Tests:** List/retrieve fund returns correct ``shares`` / ``remaining_shares``
-  when ``active_version`` is set; null/zero when no active version.
-* **funance-ui:** If the screen already loads ``fund_versions``, it can show
-  totals today without backend change; prefer one consistent source after this PR
-  (fund list vs version detail).
+* **Scope:** Read-only ``shares`` and ``remaining_shares`` on
+  ``FundSerializer``; ``Fund`` / ``FundVersion`` properties; docs in
+  :doc:`../api`.
+* **Files:** ``funds/models.py``, ``funds/serializers.py``, ``funds/test_api.py``,
+  ``docs/api.rst``, ``docs/funds.rst``.
+* **Tests:** List/retrieve fund figures; zero without ``active_version``; PATCH
+  does not persist client-supplied share fields.
+* **funance-ui:** Fund list / developer mode can use ``GET /api/v1/funds/``
+  without loading full ``fund_versions`` for pool totals.
 
 Assumptions
 ^^^^^^^^^^^
@@ -445,15 +442,15 @@ Assumptions
 
 * Dashboard fund allocation needs **allocation** ``shares`` (fund units), not
   brokerage ``position_shares`` (see funance-ui Area 7 slice A).
-* If the gap is only on the fund **list** card, item 1's ``FundSerializer``
-  extension does not add per-ticker counts — ticker counts require allocation
-  payload or a new aggregate field (out of scope unless requested).
+* Item 1's ``FundSerializer`` extension does not add per-ticker counts — ticker
+  counts require allocation payload or a new aggregate field (out of scope
+  unless requested).
 
 Recommended PR order
 --------------------
 
 1. **Docs-only (this PR)** — gap analysis.
-2. **Fund list shares** (item 1) — smallest serializer change.
+2. **Fund list shares** (item 1) — **shipped** (PR #173).
 3. **Position ledger API** (item 3) — unblocks multiple UI panels.
 4. **Trade window warnings** (item 2) — independent module.
 5. **Portfolio commit** (item 6) — migration + shared ``planning_writes_allowed``
