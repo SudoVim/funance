@@ -123,6 +123,27 @@ def _position_ids_for_symbols(
     return ids
 
 
+def _query_symbols_for_ticker(portfolio: Portfolio, ticker: str) -> list[str]:
+    """
+    Case-insensitive ticker query strings for ``resolve_positions_for_symbols``.
+    """
+    fold = ticker.casefold()
+    symbols: set[str] = {ticker}
+    for position in HoldingAccountPosition.objects.filter(
+        holding_account__portfolio=portfolio,
+    ):
+        if position.ticker_symbol.casefold() == fold:
+            symbols.add(position.ticker_symbol)
+    for fund in portfolio.funds.all():
+        version = fund_allocation_version(fund)
+        if version is None:
+            continue
+        for symbol in version.allocations.values_list("ticker__symbol", flat=True):
+            if symbol and symbol.casefold() == fold:
+                symbols.add(symbol)
+    return list(symbols)
+
+
 def _allowed_position_ids(
     portfolio: Portfolio,
     *,
@@ -136,7 +157,7 @@ def _allowed_position_ids(
             raise FundMissingError(fund_id)
         symbol_sets.append(allocation_symbols(fund))
     if ticker is not None:
-        symbol_sets.append([ticker])
+        symbol_sets.append(_query_symbols_for_ticker(portfolio, ticker))
     if not symbol_sets:
         return None
 

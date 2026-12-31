@@ -1,8 +1,10 @@
 import datetime
+import uuid
 from decimal import Decimal
 
 import pytz
 from django.test import TestCase
+from django.utils import timezone
 from knox.models import AuthToken
 from rest_framework.test import APIRequestFactory, force_authenticate
 
@@ -14,7 +16,9 @@ from funds.portfolio.recent_activity import portfolio_recent_activity
 from holdings.models import (
     HoldingAccount,
     HoldingAccountAction,
+    HoldingAccountGeneration,
     HoldingAccountPosition,
+    HoldingAccountSale,
     HoldingAccountSymbolRename,
 )
 from holdings.trade_window import TRADE_WINDOW_DAYS, window_bounds
@@ -203,8 +207,6 @@ class PortfolioRecentActivityTests(TestCase):
         )
         self.assertEqual(404, response.status_code)
 
-        import uuid
-
         request = self.factory.get(url, {"fund": str(uuid.uuid4())})
         force_authenticate(request, user=self.account, token=self.token)
         response = PortfolioViewSet.as_view({"get": "recent_activity"})(
@@ -212,3 +214,174 @@ class PortfolioRecentActivityTests(TestCase):
             pk=str(self.portfolio.pk),
         )
         self.assertEqual(404, response.status_code)
+
+    def test_fund_filter_uses_newest_version_without_active(self) -> None:
+        msft = Ticker.objects.create(symbol="MSFT", current_price=Decimal("10"))
+        msft_position = HoldingAccountPosition.objects.create(
+            holding_account=self.holding_account,
+            ticker=msft,
+            ticker_symbol="MSFT",
+            quantity=Decimal("5"),
+            cost_basis=Decimal("50"),
+        )
+        self.fund.active_version = None  # pyright: ignore[reportAttributeAccessIssue]
+        self.fund.save(update_fields=["active_version"])
+        self.fund_version.active = False
+        self.fund_version.save(update_fields=["active"])
+
+        older_version = FundVersion.objects.create(
+            fund=self.fund,
+            active=False,
+            portfolio_shares=500,
+            shares=500,
+        )
+        FundVersionAllocation.objects.create(
+            version=older_version,
+            ticker=msft,
+            shares=50,
+        )
+        older_created = timezone.now() - datetime.timedelta(days=2)
+        FundVersion.objects.filter(pk=older_version.pk).update(created_at=older_created)
+        FundVersion.objects.filter(pk=self.fund_version.pk).update(
+            created_at=timezone.now()
+        )
+
+        trade_day = datetime.date(2026, 6, 20)
+        HoldingAccountAction.objects.create(
+            position=msft_position,
+            purchased_on=trade_day,
+            action=HoldingAccountAction.Action.BUY,
+            quantity=Decimal("1"),
+            price=Decimal("10"),
+        )
+        HoldingAccountAction.objects.create(
+            position=self.position,
+            purchased_on=trade_day,
+            action=HoldingAccountAction.Action.BUY,
+            quantity=Decimal("1"),
+            price=Decimal("11"),
+        )
+
+        payload = portfolio_recent_activity(
+            self.portfolio,
+            as_of=self.as_of,
+            fund_id=str(self.fund.pk),
+        )
+        self.assertEqual(1, len(payload["actions"]))
+        self.assertEqual("AAPL", payload["actions"][0]["ticker"])
+
+    def test_fund_and_ticker_together_sales_and_generations(self) -> None:
+        msft = Ticker.objects.create(symbol="MSFT", current_price=Decimal("10"))
+        msft_position = HoldingAccountPosition.objects.create(
+            holding_account=self.holding_account,
+            ticker=msft,
+            ticker_symbol="MSFT",
+            quantity=Decimal("5"),
+            cost_basis=Decimal("50"),
+        )
+        FundVersionAllocation.objects.create(
+            version=self.fund_version,
+            ticker=msft,
+            shares=25,
+        )
+        trade_day = datetime.date(2026, 6, 18)
+        HoldingAccountAction.objects.create(
+            position=self.position,
+            purchased_on=trade_day,
+            action=HoldingAccountAction.Action.BUY,
+            quantity=Decimal("1"),
+            price=Decimal("10"),
+        )
+        HoldingAccountAction.objects.create(
+            position=msft_position,
+            purchased_on=trade_day,
+            action=HoldingAccountAction.Action.BUY,
+            quantity=Decimal("1"),
+            price=Decimal("10"),
+        )
+        HoldingAccountSale.objects.create(
+            position=self.position,
+            quantity=Decimal("1"),
+            purchase_date=datetime.date(2026, 6, 1),
+            purchase_price=Decimal("9"),
+            sale_date=trade_day,
+            sale_price=Decimal("12"),
+        )
+        HoldingAccountGeneration.objects.create(
+            position=self.position,
+            date=trade_day,
+            event=HoldingAccountGeneration.Event.DIVIDEND,
+            amount=Decimal("0.50"),
+            cost_basis=Decimal("0"),
+        )
+
+        both = portfolio_recent_activity(
+            self.portfolio,
+            as_of=self.as_of,
+            fund_id=str(self.fund.pk),
+            ticker="aapl",
+        )
+        self.assertEqual(1, len(both["actions"]))
+        self.assertEqual(1, len(both["sales"]))
+        self.assertEqual(1, len(both["generations"]))
+        self.assertEqual("AAPL", both["actions"][0]["ticker"])
+
+        msft_only = portfolio_recent_activity(
+            self.portfolio,
+            as_of=self.as_of,
+            fund_id=str(self.fund.pk),
+            ticker="MSFT",
+        )
+        self.assertEqual(1, len(msft_only["actions"]))
+        self.assertEqual(0, len(msft_only["sales"]))
+        self.assertEqual(0, len(msft_only["generations"]))
+
+    def test_invalid_as_of_returns_400(self) -> None:
+        url = f"/api/v1/portfolios/{self.portfolio.pk}/recent_activity/"
+        request = self.factory.get(url, {"as_of": "not-a-date"})
+        force_authenticate(request, user=self.account, token=self.token)
+        response = PortfolioViewSet.as_view({"get": "recent_activity"})(
+            request,
+            pk=str(self.portfolio.pk),
+        )
+        self.assertEqual(400, response.status_code)
+        self.assertIn("as_of", response.data)
+
+    def test_rename_with_fund_filter_maps_pre_rename_allocation(self) -> None:
+        new_ticker = Ticker.objects.create(symbol="NEW", current_price=Decimal("1"))
+        new_position = HoldingAccountPosition.objects.create(
+            holding_account=self.holding_account,
+            ticker=new_ticker,
+            ticker_symbol="NEW",
+            quantity=Decimal("5"),
+            cost_basis=Decimal("5"),
+        )
+        HoldingAccountSymbolRename.objects.create(
+            holding_account=self.holding_account,
+            from_symbol="OLD",
+            to_symbol="NEW",
+        )
+        old_ticker = Ticker.objects.create(symbol="OLD", current_price=Decimal("1"))
+        FundVersionAllocation.objects.create(
+            version=self.fund_version,
+            ticker=old_ticker,
+            shares=50,
+        )
+        trade_day = datetime.date(2026, 6, 15)
+        HoldingAccountAction.objects.create(
+            position=new_position,
+            purchased_on=trade_day,
+            action=HoldingAccountAction.Action.BUY,
+            quantity=Decimal("1"),
+            price=Decimal("2"),
+        )
+
+        payload = portfolio_recent_activity(
+            self.portfolio,
+            as_of=self.as_of,
+            fund_id=str(self.fund.pk),
+        )
+        new_rows = [row for row in payload["actions"] if row["ticker"] == "NEW"]
+        self.assertEqual(1, len(new_rows))
+        fund_ids = {fund["id"] for fund in new_rows[0]["funds"]}
+        self.assertIn(str(self.fund.pk), fund_ids)
