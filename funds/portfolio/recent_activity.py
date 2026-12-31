@@ -98,9 +98,9 @@ def _positions_by_account(
     by_account: dict[object, list[HoldingAccountPosition]] = {}
     for position in HoldingAccountPosition.objects.filter(
         holding_account__portfolio=portfolio,
-    ):
-        account_id = position.holding_account_id  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType, reportUnknownVariableType]
-        by_account.setdefault(account_id, []).append(position)
+    ).select_related("holding_account"):
+        account_pk: object = position.holding_account.pk
+        by_account.setdefault(account_pk, []).append(position)
     return by_account
 
 
