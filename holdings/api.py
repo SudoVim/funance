@@ -1,3 +1,5 @@
+from typing import Any, TypeVar
+
 from django.db.models import QuerySet
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
@@ -6,7 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.routers import BaseRouter
-from rest_framework.serializers import BaseSerializer
+from rest_framework.serializers import BaseSerializer, Serializer
 from typing_extensions import override
 
 from api.query import filter_uuid
@@ -16,16 +18,23 @@ from tickers.tickers import query_daily, query_info
 
 from .models import (
     HoldingAccount,
+    HoldingAccountAction,
     HoldingAccountCash,
     HoldingAccountDocument,
     HoldingAccountPosition,
 )
 from .serializers import (
+    HoldingAccountActionSerializer,
+    HoldingAccountAvailableLotSerializer,
     HoldingAccountCashSerializer,
     HoldingAccountDocumentSerializer,
+    HoldingAccountGenerationSerializer,
     HoldingAccountPositionSerializer,
+    HoldingAccountSaleSerializer,
     HoldingAccountSerializer,
 )
+
+S = TypeVar("S", bound=Serializer)
 
 
 class HoldingAccountViewSet(
@@ -156,9 +165,77 @@ class HoldingAccountPositionViewSet(
             .prefetch_related("sales", "generations", "actions")
         )
         queryset = filter_uuid(queryset, self.request, "holding_account")
+        queryset = filter_uuid(
+            queryset,
+            self.request,
+            "portfolio",
+            lookup="holding_account__portfolio",
+        )
+        ticker = self.request.query_params.get("ticker")
+        if ticker:
+            queryset = queryset.filter(ticker_symbol__iexact=ticker)
         if self.request.query_params.get("open") == "true":
             queryset = queryset.filter(quantity__gt=0)
         return queryset
+
+    def _paginate_serialized(
+        self,
+        queryset: QuerySet[Any],
+        serializer_class: type[S],
+    ) -> Response:
+        page = self.paginate_queryset(queryset)
+        if page is not None:
+            serializer = serializer_class(
+                page,
+                many=True,
+                context=self.get_serializer_context(),
+            )
+            return self.get_paginated_response(serializer.data)
+        serializer = serializer_class(
+            queryset,
+            many=True,
+            context=self.get_serializer_context(),
+        )
+        return Response(serializer.data)
+
+    @action(detail=True, methods=["get"])
+    def actions(self, request: Request, pk: str | None = None) -> Response:
+        """
+        Buy and sell rows for this parsed position.
+        """
+        position = self.get_object()
+        queryset = position.actions.all()
+        return self._paginate_serialized(queryset, HoldingAccountActionSerializer)
+
+    @action(detail=True, methods=["get"])
+    def sales(self, request: Request, pk: str | None = None) -> Response:
+        """
+        FIFO sale lots for this parsed position.
+        """
+        position = self.get_object()
+        queryset = position.sales.all()
+        return self._paginate_serialized(queryset, HoldingAccountSaleSerializer)
+
+    @action(detail=True, methods=["get"])
+    def generations(self, request: Request, pk: str | None = None) -> Response:
+        """
+        Dividend, cap gain, fee, and other cash events for this position.
+        """
+        position = self.get_object()
+        queryset = position.generations.all()
+        return self._paginate_serialized(queryset, HoldingAccountGenerationSerializer)
+
+    @action(detail=True, methods=["get"])
+    def available_lots(self, request: Request, pk: str | None = None) -> Response:
+        """
+        Open buy lots still available for FIFO sales (synced remaining_quantity).
+        """
+        position = self.get_object()
+        queryset = position.actions.filter(
+            action=HoldingAccountAction.Action.BUY,
+            remaining_quantity__gt=0,
+        )
+        return self._paginate_serialized(queryset, HoldingAccountAvailableLotSerializer)
 
 
 def register_routes(router: BaseRouter):
