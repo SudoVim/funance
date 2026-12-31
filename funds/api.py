@@ -32,6 +32,10 @@ from funds.portfolio.portfolio import (
     planning_writes_allowed,
     update_tickers,
 )
+from funds.portfolio.recent_activity import (
+    FundMissingError,
+    portfolio_recent_activity,
+)
 from funds.portfolio.version_activity import (
     fund_in_portfolio_version,
     portfolio_version_activity,
@@ -592,6 +596,27 @@ class PortfolioViewSet(
         and for each fund's current tickers.
         """
         return Response(portfolio_interest(self.get_object()))
+
+    @action(detail=True, methods=["get"], url_path="recent_activity")
+    def recent_activity(self, request: Request, pk: str | None = None) -> Response:
+        """
+        Structured brokerage actions, FIFO sales, and generations for the
+        backward trade window (30 days through as_of).
+        """
+        portfolio = self.get_object()
+        as_of = _parse_trade_window_as_of(request)
+        fund_id = request.query_params.get("fund")
+        ticker = request.query_params.get("ticker")
+        try:
+            payload = portfolio_recent_activity(
+                portfolio,
+                as_of=as_of,
+                fund_id=fund_id,
+                ticker=ticker,
+            )
+        except FundMissingError as exc:
+            raise NotFound() from exc
+        return Response(payload)
 
     @action(
         detail=True,

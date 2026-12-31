@@ -7,6 +7,7 @@ areas:
   - holdings/trade_window.py
   - funds/api.py
   - funds/serializers.py
+  - funds/portfolio/recent_activity.py
   - docs/api.rst
   - docs/holdings.rst
 ---
@@ -41,9 +42,17 @@ Assumptions:
 - Apply detail `POST` responses include the same fields when optional `as_of`
   is on the request (same as GET retrieve).
 - Fields never block saves.
+- **Recent activity blotter:** `GET /api/v1/portfolios/{id}/recent_activity/`
+  returns the same `actions`, `sales`, and `generations` row shapes as
+  `portfolio_versions/{id}/activity/`, scoped to this backward window instead
+  of the version calendar. Optional `fund=` uses tickers on the fund's active
+  version, or the newest fund version when none is active. Optional `ticker=`
+  is case-insensitive with rename chains. No active portfolio version is
+  required.
 
 ## Seen in
 
 `holdings/trade_window.py`. `FundVersionSerializer` / `FundVersionAllocationSerializer`.
 `FundVersionViewSet` and `FundVersionAllocationViewSet` list and retrieve; apply POSTs
-on `FundVersionViewSet`.
+on `FundVersionViewSet`. `PortfolioViewSet.recent_activity` and
+`funds/portfolio/recent_activity.py`.

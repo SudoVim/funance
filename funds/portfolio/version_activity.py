@@ -144,6 +144,22 @@ def _with_fund_objects(
     return shaped
 
 
+def filter_activity_rows(
+    rows: list[dict[str, Any]],
+    *,
+    fund_id: str | None,
+    fund_tickers: set[str] | None,
+    ticker: str | None,
+) -> list[dict[str, Any]]:
+    """Optional fund and ticker filters for structured activity rows."""
+    return _apply_filters(
+        rows,
+        fund_id=fund_id,
+        fund_tickers=fund_tickers,
+        ticker=ticker,
+    )
+
+
 def _apply_filters(
     rows: list[dict[str, Any]],
     *,

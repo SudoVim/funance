@@ -109,16 +109,35 @@ Funds, from ``funds/api.py``:
   not include trade-window fields.
 * ``portfolios`` — list and retrieve. Detail ``POST``:
   ``update_tickers``, ``sync_performance``, ``create_new_versions``.
-  Detail ``GET``: ``shopping_list``, ``available_interest``,
-  ``funds/{fund_id}/activity``,
+  Detail ``GET``: ``recent_activity``, ``shopping_list``,
+  ``available_interest``, ``funds/{fund_id}/activity``,
   ``funds/{fund_id}/tickers/{symbol}/activity``, and
   ``funds/{fund_id}/tickers/{symbol}/available_interest``.
   Detail ``PUT``: ``shopping_list/checks``.
+  ``GET /api/v1/portfolios/{id}/recent_activity/`` returns structured
+  ``actions``, ``sales`` (FIFO ``HoldingAccountSale`` lots), and
+  ``generations`` for the **backward** trade window
+  ``[as_of - 30 calendar days, as_of]`` (same bounds as
+  ``holdings/trade_window.py``). Optional query ``as_of=YYYY-MM-DD``
+  sets the window end; when omitted, ``window_end`` is
+  ``django.utils.timezone.localdate()``. The payload includes
+  ``portfolio_id``, ``window_start``, ``window_end``,
+  ``trade_window_days`` (30), and the three row arrays. Row shape matches
+  ``GET /api/v1/portfolio_versions/{id}/activity/`` so the UI can reuse
+  the same tables. Optional ``fund`` (UUID on this portfolio) limits
+  rows to tickers on that fund's active fund version, or the newest fund
+  version when none is active; an unknown fund is 404. Optional ``ticker``
+  is case-insensitive. Symbol-rename resolution matches the trade-window
+  index. Live synced brokerage dates apply; an active portfolio version
+  is not required (200 with rows or empty arrays). This is not the
+  portfolio version calendar window; version-period activity stays on
+  ``portfolio_versions/{id}/activity/``. Pattern id
+  ``trade-window-recent-trades``.
   ``GET /api/v1/portfolios/{id}/shopping_list/`` is the
   brokerage shopping list from ``funds/shopping_list.py``. Optional
   query ``threshold`` is a non-negative decimal, default ``200``.
   Invalid or negative ``threshold`` is 400. Another owner's
-  portfolio is 404. The payload has ``portfolio_id``,
+  portfolio is 404. The shopping list payload has ``portfolio_id``,
   ``portfolio_version_id``, ``threshold``, ``items``,
   ``skipped_no_price``, and ``totals``. Each item has ``ticker``,
   ``side``, ``shares``, ``estimated_amount``, ``current_price``,
