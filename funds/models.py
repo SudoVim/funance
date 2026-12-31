@@ -85,6 +85,18 @@ class Fund(models.Model):
         return self.active_version.portfolio_shares
 
     @property
+    def shares(self) -> int:
+        if self.active_version is None:
+            return 0
+        return self.active_version.shares
+
+    @property
+    def remaining_shares(self) -> int:
+        if self.active_version is None:
+            return 0
+        return self.active_version.remaining_shares
+
+    @property
     def portfolio_percentage(self) -> Decimal:
         if self.active_version is None:
             return Decimal("0")
@@ -241,6 +253,12 @@ class FundVersion(models.Model):
         if self.shares == 0:
             return Decimal("0")
         return self.budget / self.shares
+
+    @property
+    def remaining_shares(self) -> int:
+        return self.shares - sum(
+            allocation.shares for allocation in self.allocations.all()
+        )
 
     @cached_property
     def ticker_set(self) -> set[str]:

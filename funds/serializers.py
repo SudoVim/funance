@@ -115,6 +115,8 @@ class FundSerializer(serializers.HyperlinkedModelSerializer):
         read_only=True,
     )
     portfolio_shares = serializers.IntegerField(read_only=True)
+    shares = serializers.IntegerField(read_only=True)
+    remaining_shares = serializers.IntegerField(read_only=True)
     budget = serializers.DecimalField(
         max_digits=32,
         decimal_places=8,
@@ -135,6 +137,8 @@ class FundSerializer(serializers.HyperlinkedModelSerializer):
             "active_version",
             "position_value",
             "portfolio_shares",
+            "shares",
+            "remaining_shares",
             "budget",
             "budget_delta",
             "created_at",
@@ -146,6 +150,8 @@ class FundSerializer(serializers.HyperlinkedModelSerializer):
             "active_version",
             "position_value",
             "portfolio_shares",
+            "shares",
+            "remaining_shares",
             "budget",
             "budget_delta",
             "created_at",

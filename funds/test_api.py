@@ -13,6 +13,7 @@ from accounts.models import Account
 from funds.api import (
     FundVersionAllocationViewSet,
     FundVersionViewSet,
+    FundViewSet,
     PortfolioVersionViewSet,
     PortfolioViewSet,
     PortfolioWeekViewSet,
@@ -100,6 +101,37 @@ class PortfolioWorkflowTestCase(TestCase):
 
     def authenticate(self, request):
         force_authenticate(request, self.account, self.token)
+
+
+class FundAPITests(PortfolioWorkflowTestCase):
+    def test_list_includes_shares_and_remaining_shares(self):
+        request = self.factory.get("/api/v1/funds")
+        self.authenticate(request)
+        response = FundViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(200, response.status_code)
+        row = response.data["results"][0]
+        self.assertEqual(1000, row["shares"])
+        self.assertEqual(900, row["remaining_shares"])
+        self.assertEqual(1000, row["portfolio_shares"])
+
+    def test_retrieve_includes_shares_and_remaining_shares(self):
+        request = self.factory.get(f"/api/v1/funds/{self.fund.pk}")
+        self.authenticate(request)
+        response = FundViewSet.as_view({"get": "retrieve"})(request, pk=self.fund.pk)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(1000, response.data["shares"])
+        self.assertEqual(900, response.data["remaining_shares"])
+
+    def test_shares_are_zero_without_active_version(self):
+        self.fund.active_version = None
+        self.fund.save(update_fields=["active_version"])
+        request = self.factory.get(f"/api/v1/funds/{self.fund.pk}")
+        self.authenticate(request)
+        response = FundViewSet.as_view({"get": "retrieve"})(request, pk=self.fund.pk)
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(0, response.data["shares"])
+        self.assertEqual(0, response.data["remaining_shares"])
+        self.assertEqual(0, response.data["portfolio_shares"])
 
 
 class PortfolioAPITests(PortfolioWorkflowTestCase):

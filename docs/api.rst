@@ -264,9 +264,12 @@ Holdings, from ``holdings/api.py``:
   request.
 
 Serializers are not a complete view of the models.
-``FundSerializer`` includes ``portfolio_shares``, ``position_value``,
-``budget``, and ``budget_delta``. Those are properties on ``Fund`` that
-read the active ``FundVersion``. They are not columns on ``Fund``.
+``FundSerializer`` includes ``portfolio_shares``, ``shares``,
+``remaining_shares``, ``position_value``, ``budget``, and
+``budget_delta``. Those are properties on ``Fund`` that read the active
+``FundVersion`` (``remaining_shares`` is ``shares`` minus the sum of
+allocation ``shares`` on that version, same as
+``FundVersionSerializer``). They are not columns on ``Fund``.
 Pattern id ``fund-serializer-version-properties``. Computed decimals
 that can raise use ``safe_decimal`` (``SafeDecimalField``) in
 ``funds/serializers.py``. ``FundSerializer`` declares ``DecimalField``
