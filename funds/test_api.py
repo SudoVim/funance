@@ -279,18 +279,52 @@ class PortfolioAPITests(PortfolioWorkflowTestCase):
         self.assertEqual("2.00000000", response.data["results"][0]["total_profit"])
 
     def test_portfolio_version_nested_allocations_include_fund_shares(self):
-        request = self.factory.get(
-            f"/api/v1/portfolio_versions/{self.previous_version.pk}"
+        def nested_allocation_from_retrieve() -> dict:
+            request = self.factory.get(
+                f"/api/v1/portfolio_versions/{self.previous_version.pk}"
+            )
+            self.authenticate(request)
+            response = PortfolioVersionViewSet.as_view({"get": "retrieve"})(
+                request, pk=str(self.previous_version.pk)
+            )
+            self.assertEqual(200, response.status_code)
+            return response.data["fund_versions"][0]["allocations"][0]
+
+        def nested_allocation_from_list() -> dict:
+            request = self.factory.get(
+                "/api/v1/portfolio_versions",
+                {"portfolio": str(self.portfolio.pk)},
+            )
+            self.authenticate(request)
+            response = PortfolioVersionViewSet.as_view({"get": "list"})(request)
+            self.assertEqual(200, response.status_code)
+            self.assertEqual(1, response.data["count"])
+            row = response.data["results"][0]
+            return row["fund_versions"][0]["allocations"][0]
+
+        for allocation in (
+            nested_allocation_from_retrieve(),
+            nested_allocation_from_list(),
+        ):
+            self.assertEqual("AAPL", allocation["ticker_symbol"])
+            self.assertEqual(100, allocation["shares"])
+            self.assertEqual(0, allocation["position_shares"])
+
+        HoldingAccountPosition.objects.create(
+            holding_account=self.holding_account,
+            ticker=self.ticker,
+            ticker_symbol="AAPL",
+            quantity=Decimal("12.5"),
+            cost_basis=Decimal("100"),
         )
-        self.authenticate(request)
-        response = PortfolioVersionViewSet.as_view({"get": "retrieve"})(
-            request, pk=str(self.previous_version.pk)
-        )
-        self.assertEqual(200, response.status_code)
-        allocations = response.data["fund_versions"][0]["allocations"]
-        self.assertEqual(1, len(allocations))
-        self.assertEqual("AAPL", allocations[0]["ticker_symbol"])
-        self.assertEqual(100, allocations[0]["shares"])
+
+        for allocation in (
+            nested_allocation_from_retrieve(),
+            nested_allocation_from_list(),
+        ):
+            self.assertEqual("AAPL", allocation["ticker_symbol"])
+            self.assertEqual(100, allocation["shares"])
+            self.assertEqual(12, allocation["position_shares"])
 
     def test_invalid_active_filter(self):
         request = self.factory.get(

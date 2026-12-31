@@ -70,7 +70,8 @@ Summary table
    * - 7
      - Ticker shares in a fund
      - **Done** (portfolio nest)
-     - ``PortfolioAllocationValueSerializer`` includes allocation ``shares``; brokerage ``position_shares`` still on ``fund_versions`` only.
+     - ``PortfolioAllocationValueSerializer`` includes allocation ``shares`` and
+       brokerage ``position_shares`` on the portfolio-versions nest.
 
 Item 1 — Total fund shares not visible
 --------------------------------------
@@ -423,25 +424,20 @@ Current codebase (verified)
   ``GET /api/v1/fund_version_allocations/?version={id}`` and nested under
   ``GET /api/v1/fund_versions/{id}/`` → ``allocations``.
 * **Slim nest:** ``GET /api/v1/portfolio_versions/{id}/`` → ``fund_versions`` →
-  ``allocations`` uses ``PortfolioAllocationValueSerializer`` — only
-  ``ticker_symbol``, value snapshots, ``position_value``, ``cost_basis``; **no**
-  ``shares`` or ``position_shares`` (``docs/api.rst``).
+  ``allocations`` uses ``PortfolioAllocationValueSerializer`` —
+  ``ticker_symbol``, fund ``shares``, brokerage ``position_shares``, value
+  snapshots, ``position_value``, and ``cost_basis`` (``docs/api.rst``). Omitted:
+  allocation ``version_action``, ``modify_shares``, and other full
+  ``FundVersionAllocationSerializer`` fields.
 
 Backend slice A (dashboard fund allocation) — **Done**
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-* **Shipped:** ``shares`` on ``PortfolioAllocationValueSerializer``
+* **Shipped:** ``shares`` and ``position_shares`` on
+  ``PortfolioAllocationValueSerializer``
   (``GET /api/v1/portfolio_versions`` → ``fund_versions`` → ``allocations``).
-* **Not on nest:** ``position_shares`` remains on ``FundVersionAllocationSerializer``
-  / ``fund_versions`` retrieve only (funance-ui slice B).
-* **funance-ui:** Area 7 slice A can label each nested allocation with integer
-  fund shares from ``allocation.shares``.
-
-Assumptions
-^^^^^^^^^^^
-
-* Dashboard fund allocation needs **allocation** ``shares`` (fund units), not
-  brokerage ``position_shares`` (see funance-ui Area 7 slice A).
+* **funance-ui:** Area 7 can label nested allocations with fund units
+  (``allocation.shares``) and held brokerage count (``allocation.position_shares``).
 * Item 1's ``FundSerializer`` extension does not add per-ticker counts — ticker
   counts require allocation payload or a new aggregate field (out of scope
   unless requested).
