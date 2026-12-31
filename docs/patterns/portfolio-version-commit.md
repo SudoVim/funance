@@ -21,6 +21,11 @@ brokerage parse/sync, performance sync, and `create_new_versions` are unchanged.
 The new active version after rollover starts with `committed_at=null`. There is
 no uncommit endpoint in v1; Django admin may clear `committed_at` for emergencies.
 
+Django admin is the operational escape hatch: fund-version allocate/apply/reset
+actions and portfolio `reset_shares_to_value` are not gated by
+`planning_writes_allowed`. Only the REST API enforces the lock so the React app
+cannot edit a committed plan; admins can still run those buttons when needed.
+
 ## Seen in
 
 `POST /api/v1/portfolio_versions/{id}/commit/` calls `commit_version` only when

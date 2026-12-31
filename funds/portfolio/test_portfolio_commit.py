@@ -76,6 +76,10 @@ class PortfolioCommitFixture(TestCase):
     def authenticate(self, request):
         force_authenticate(request, self.account, self.token)
 
+    def mark_committed(self):
+        self.portfolio_version.committed_at = timezone.now()
+        self.portfolio_version.save(update_fields=["committed_at"])
+
     def commit_api(self, version=None):
         version = version or self.portfolio_version
         request = self.factory.post(f"/api/v1/portfolio_versions/{version.pk}/commit/")
@@ -142,8 +146,7 @@ class PortfolioCommitAPITests(PortfolioCommitFixture):
         self.assertEqual(55, response.data["weekly_confidence"])
 
     def test_allocation_patch_blocked_when_committed(self):
-        self.portfolio_version.committed_at = timezone.now()
-        self.portfolio_version.save(update_fields=["committed_at"])
+        self.mark_committed()
         request = self.factory.patch(
             f"/api/v1/fund_version_allocations/{self.allocation.pk}",
             {"weekly_confidence": 55},
@@ -155,9 +158,23 @@ class PortfolioCommitAPITests(PortfolioCommitFixture):
         self.assertEqual(400, response.status_code)
         self.assertIn("committed", response.data["detail"])
 
+    def test_allocation_delete_blocked_when_committed(self):
+        self.mark_committed()
+        request = self.factory.delete(
+            f"/api/v1/fund_version_allocations/{self.allocation.pk}"
+        )
+        self.authenticate(request)
+        response = FundVersionAllocationViewSet.as_view({"delete": "destroy"})(
+            request, pk=self.allocation.pk
+        )
+        self.assertEqual(400, response.status_code)
+        self.assertIn("committed", response.data["detail"])
+        self.assertTrue(
+            FundVersionAllocation.objects.filter(pk=self.allocation.pk).exists()
+        )
+
     def test_fund_version_patch_blocked_when_committed(self):
-        self.portfolio_version.committed_at = timezone.now()
-        self.portfolio_version.save(update_fields=["committed_at"])
+        self.mark_committed()
         request = self.factory.patch(
             f"/api/v1/fund_versions/{self.fund_version.pk}",
             {"modify_shares": 5},
@@ -169,8 +186,7 @@ class PortfolioCommitAPITests(PortfolioCommitFixture):
         self.assertEqual(400, response.status_code)
 
     def test_apply_blocked_when_committed(self):
-        self.portfolio_version.committed_at = timezone.now()
-        self.portfolio_version.save(update_fields=["committed_at"])
+        self.mark_committed()
         request = self.factory.post(
             f"/api/v1/fund_versions/{self.fund_version.pk}/apply_version_actions"
         )
@@ -180,9 +196,42 @@ class PortfolioCommitAPITests(PortfolioCommitFixture):
         )
         self.assertEqual(400, response.status_code)
 
+    def test_apply_portfolio_share_action_blocked_when_committed(self):
+        self.mark_committed()
+        request = self.factory.post(
+            f"/api/v1/fund_versions/{self.fund_version.pk}/apply_portfolio_share_action"
+        )
+        self.authenticate(request)
+        response = FundVersionViewSet.as_view({"post": "apply_portfolio_share_action"})(
+            request, pk=self.fund_version.pk
+        )
+        self.assertEqual(400, response.status_code)
+        self.assertIn("committed", response.data["detail"])
+
+    def test_allocate_from_positions_blocked_when_committed(self):
+        self.mark_committed()
+        request = self.factory.post(
+            f"/api/v1/fund_versions/{self.fund_version.pk}/allocate_from_positions"
+        )
+        self.authenticate(request)
+        response = FundVersionViewSet.as_view({"post": "allocate_from_positions"})(
+            request, pk=self.fund_version.pk
+        )
+        self.assertEqual(400, response.status_code)
+
+    def test_reset_portfolio_to_value_blocked_when_committed(self):
+        self.mark_committed()
+        request = self.factory.post(
+            f"/api/v1/fund_versions/{self.fund_version.pk}/reset_portfolio_to_value"
+        )
+        self.authenticate(request)
+        response = FundVersionViewSet.as_view({"post": "reset_portfolio_to_value"})(
+            request, pk=self.fund_version.pk
+        )
+        self.assertEqual(400, response.status_code)
+
     def test_preview_blocked_when_committed(self):
-        self.portfolio_version.committed_at = timezone.now()
-        self.portfolio_version.save(update_fields=["committed_at"])
+        self.mark_committed()
         request = self.factory.post(
             f"/api/v1/fund_versions/{self.fund_version.pk}/preview_version_actions",
             {"allocations": []},
@@ -208,8 +257,7 @@ class PortfolioCommitAPITests(PortfolioCommitFixture):
         self.assertTrue(response.data["active"])
 
     def test_shopping_list_check_blocked_when_committed(self):
-        self.portfolio_version.committed_at = timezone.now()
-        self.portfolio_version.save(update_fields=["committed_at"])
+        self.mark_committed()
         request = self.factory.put(
             f"/api/v1/portfolios/{self.portfolio.pk}/shopping_list/checks/",
             {
