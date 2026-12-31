@@ -461,10 +461,8 @@ to every ``FLOAT`` row, without copying that math into the client.
   not written.
 * A closed fund version is a historical snapshot. Preview returns
   400 with ``Cannot preview version actions on a closed fund
-  version.`` Allocation updates already reject a closed version the
-  same way. ``apply_version_actions`` itself still runs on a closed
-  version; preview is stricter because the UI treats a closed
-  version as read-only.
+  version.`` Allocation updates, fund version PATCH, and the apply
+  detail ``POST`` actions return 400 with the same ``active`` guard.
 * Owner scoping matches the rest of ``fund_versions``. Another
   owner's id is 404.
 * The same apply failures are 400: a missing portfolio version, or a
