@@ -492,7 +492,9 @@ class HoldingAccountPositionAPITests(HoldingAccountWorkflowTestCase):
         response = HoldingAccountPositionViewSet.as_view({"get": "list"})(request)
         self.assertEqual(200, response.status_code)
         self.assertEqual(1, response.data["count"])
-        self.assertEqual(str(self.ha.pk), response.data["results"][0]["holding_account"])
+        self.assertEqual(
+            str(self.ha.pk), response.data["results"][0]["holding_account"]
+        )
 
 
 class HoldingAccountPositionLedgerAPITests(HoldingAccountWorkflowTestCase):
@@ -606,7 +608,9 @@ class HoldingAccountPositionLedgerAPITests(HoldingAccountWorkflowTestCase):
         self.assertEqual(200, response.status_code)
         self.assertEqual(1, response.data["count"])
         self.assertEqual(str(open_lot.pk), response.data["results"][0]["id"])
-        self.assertEqual("3.00000000", response.data["results"][0]["remaining_quantity"])
+        self.assertEqual(
+            "3.00000000", response.data["results"][0]["remaining_quantity"]
+        )
 
     def test_generations_list(self):
         generation = HoldingAccountGeneration.objects.create(
