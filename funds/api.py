@@ -70,6 +70,7 @@ from .serializers import (
 PLANNING_LOCKED_DETAIL = (
     "Cannot change planning while the active portfolio version is committed."
 )
+CLOSED_FUND_VERSION_APPLY_DETAIL = "Cannot apply an action on a closed fund version."
 
 
 def _planning_locked_response() -> Response:
@@ -233,6 +234,11 @@ class FundVersionViewSet(
         self, request: Request, action: Callable[[FundVersion], None]
     ) -> Response:
         fund_version = self.get_object()
+        if not fund_version.active:
+            return Response(
+                {"detail": CLOSED_FUND_VERSION_APPLY_DETAIL},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         if _planning_locked_for_fund_version(fund_version):
             return _planning_locked_response()
         try:

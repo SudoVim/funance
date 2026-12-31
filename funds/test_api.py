@@ -892,6 +892,32 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
         self.fund_version.refresh_from_db()
         self.assertEqual(25, self.fund_version.modify_shares)
 
+    def test_cannot_apply_on_a_closed_fund_version(self):
+        self.fund_version.active = False
+        self.fund_version.save(update_fields=["active"])
+        apply_actions = (
+            "apply_portfolio_share_action",
+            "apply_version_actions",
+            "allocate_from_positions",
+            "reset_portfolio_to_value",
+        )
+        for action_name in apply_actions:
+            with self.subTest(action=action_name):
+                request = self.factory.post(
+                    f"/api/v1/fund_versions/{self.fund_version.pk}/{action_name}"
+                )
+                self.authenticate(request)
+                response = FundVersionViewSet.as_view({"post": action_name})(
+                    request, pk=self.fund_version.pk
+                )
+                self.assertEqual(400, response.status_code)
+                self.assertEqual(
+                    "Cannot apply an action on a closed fund version.",
+                    response.data["detail"],
+                )
+        self.fund_version.refresh_from_db()
+        self.assertEqual(1000, self.fund_version.portfolio_shares)
+
     def test_cannot_update_an_allocation_on_a_closed_version(self):
         self.fund_version.active = False
         self.fund_version.save(update_fields=["active"])
