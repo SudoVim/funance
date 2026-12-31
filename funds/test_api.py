@@ -133,6 +133,28 @@ class FundAPITests(PortfolioWorkflowTestCase):
         self.assertEqual(0, response.data["remaining_shares"])
         self.assertEqual(0, response.data["portfolio_shares"])
 
+    def test_patch_does_not_persist_shares_or_remaining_shares(self):
+        request = self.factory.patch(
+            f"/api/v1/funds/{self.fund.pk}",
+            {
+                "shares": 1,
+                "remaining_shares": 1,
+                "portfolio_shares": 1,
+            },
+            format="json",
+        )
+        self.authenticate(request)
+        response = FundViewSet.as_view({"patch": "partial_update"})(
+            request, pk=self.fund.pk
+        )
+        self.assertEqual(200, response.status_code)
+        self.fund_version.refresh_from_db()
+        self.assertEqual(1000, self.fund_version.shares)
+        self.assertEqual(1000, self.fund_version.portfolio_shares)
+        self.assertEqual(1000, response.data["shares"])
+        self.assertEqual(900, response.data["remaining_shares"])
+        self.assertEqual(1000, response.data["portfolio_shares"])
+
 
 class PortfolioAPITests(PortfolioWorkflowTestCase):
     def test_unauthed(self):
