@@ -6,11 +6,13 @@ import pytz
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 from knox.models import AuthToken
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from accounts.models import Account
 from funds.api import (
+    CLOSED_FUND_VERSION_APPLY_DETAIL,
     FundVersionAllocationViewSet,
     FundVersionViewSet,
     FundViewSet,
@@ -912,11 +914,29 @@ class FundVersionAPITests(PortfolioWorkflowTestCase):
                 )
                 self.assertEqual(400, response.status_code)
                 self.assertEqual(
-                    "Cannot apply an action on a closed fund version.",
+                    CLOSED_FUND_VERSION_APPLY_DETAIL,
                     response.data["detail"],
                 )
         self.fund_version.refresh_from_db()
         self.assertEqual(1000, self.fund_version.portfolio_shares)
+
+    def test_closed_fund_version_apply_before_planning_lock(self):
+        self.previous_version.committed_at = timezone.now()
+        self.previous_version.save(update_fields=["committed_at"])
+        self.fund_version.active = False
+        self.fund_version.save(update_fields=["active"])
+        request = self.factory.post(
+            f"/api/v1/fund_versions/{self.fund_version.pk}/apply_version_actions"
+        )
+        self.authenticate(request)
+        response = FundVersionViewSet.as_view({"post": "apply_version_actions"})(
+            request, pk=self.fund_version.pk
+        )
+        self.assertEqual(400, response.status_code)
+        self.assertEqual(
+            CLOSED_FUND_VERSION_APPLY_DETAIL,
+            response.data["detail"],
+        )
 
     def test_cannot_update_an_allocation_on_a_closed_version(self):
         self.fund_version.active = False
