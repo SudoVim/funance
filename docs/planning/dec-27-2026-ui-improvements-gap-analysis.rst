@@ -176,6 +176,24 @@ Assumptions
 Item 3 — Position actions, sales, available, and generations in UI
 ------------------------------------------------------------------
 
+Backend slice C (30-day recent activity for analysis surfaces) — **In progress**
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+* **Scope:** ``GET /api/v1/portfolios/{id}/recent_activity/?fund=&ticker=&as_of=``
+  returns structured ``actions``, ``sales``, and ``generations`` for the backward
+  trade window (same bounds as ``holdings/trade_window.py``), not the active
+  portfolio version calendar. Row shape matches version ``activity`` so
+  funance-ui can point fund and ticker dashboards, confidence, and fund-version
+  allocation **Recent activity** at one endpoint. Optional ``fund`` scopes to
+  tickers on the fund's active (or newest) fund version; optional ``ticker`` is
+  case-insensitive with symbol-rename resolution. Does not require an active
+  portfolio version.
+* **Files:** ``funds/portfolio/recent_activity.py``, ``funds/api.py``,
+  ``funds/portfolio/test_recent_activity.py``, ``docs/api.rst``, pattern
+  ``trade-window-recent-trades``.
+* **funance-ui:** Analysis accordions (see funance-ui planning gap analysis);
+  version-period blotters stay on ``portfolio_versions/{id}/activity/``.
+
 Backend slices A and B (structured version-window activity) — **Done**
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
