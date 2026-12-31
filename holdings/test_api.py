@@ -496,6 +496,16 @@ class HoldingAccountPositionAPITests(HoldingAccountWorkflowTestCase):
             str(self.ha.pk), response.data["results"][0]["holding_account"]
         )
 
+    def test_invalid_portfolio_filter(self):
+        request = self.factory.get(
+            "/api/v1/holding_account_positions",
+            {"portfolio": "not-a-uuid"},
+        )
+        self.authenticate(request)
+        response = HoldingAccountPositionViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(400, response.status_code)
+        self.assertIn("portfolio", response.data)
+
 
 class HoldingAccountPositionLedgerAPITests(HoldingAccountWorkflowTestCase):
     def setUp(self):
@@ -515,6 +525,17 @@ class HoldingAccountPositionLedgerAPITests(HoldingAccountWorkflowTestCase):
             request,
             pk=str(self.position.pk),
         )
+
+    def test_ledger_subroutes_unauthed(self):
+        for action in ("actions", "sales", "generations", "available_lots"):
+            request = self.factory.get(
+                f"/api/v1/holding_account_positions/{self.position.pk}/{action}/",
+            )
+            response = HoldingAccountPositionViewSet.as_view({"get": action})(
+                request,
+                pk=str(self.position.pk),
+            )
+            self.assertEqual(401, response.status_code, action)
 
     def test_ledger_subroutes_reject_other_owner(self):
         other_position = HoldingAccountPosition.objects.create(
@@ -556,6 +577,32 @@ class HoldingAccountPositionLedgerAPITests(HoldingAccountWorkflowTestCase):
             [row["id"] for row in response.data["results"]],
         )
 
+    def test_actions_same_day_tie_break_by_id(self):
+        day = datetime.date(2026, 1, 15)
+        rows = [
+            HoldingAccountAction.objects.create(
+                position=self.position,
+                purchased_on=day,
+                action=HoldingAccountAction.Action.BUY,
+                quantity=Decimal("1"),
+                price=Decimal("10"),
+            ),
+            HoldingAccountAction.objects.create(
+                position=self.position,
+                purchased_on=day,
+                action=HoldingAccountAction.Action.SELL,
+                quantity=Decimal("1"),
+                price=Decimal("11"),
+            ),
+        ]
+        expected_ids = [
+            str(action.pk)
+            for action in sorted(rows, key=lambda row: (row.purchased_on, row.pk))
+        ]
+        response = self._get("actions")
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(expected_ids, [row["id"] for row in response.data["results"]])
+
     def test_sales_ordered_by_sale_date(self):
         later = HoldingAccountSale.objects.create(
             position=self.position,
@@ -575,10 +622,66 @@ class HoldingAccountPositionLedgerAPITests(HoldingAccountWorkflowTestCase):
         )
         response = self._get("sales")
         self.assertEqual(200, response.status_code)
+        self.assertEqual(2, response.data["count"])
         self.assertEqual(
             [str(earlier.pk), str(later.pk)],
             [row["id"] for row in response.data["results"]],
         )
+        self.assertEqual("2.00000000", response.data["results"][0]["profit"])
+
+    def test_sales_same_day_tie_break_by_id(self):
+        day = datetime.date(2026, 1, 15)
+        rows = [
+            HoldingAccountSale.objects.create(
+                position=self.position,
+                quantity=Decimal("1"),
+                purchase_date=datetime.date(2025, 1, 1),
+                purchase_price=Decimal("10"),
+                sale_date=day,
+                sale_price=Decimal("12"),
+            ),
+            HoldingAccountSale.objects.create(
+                position=self.position,
+                quantity=Decimal("1"),
+                purchase_date=datetime.date(2025, 1, 1),
+                purchase_price=Decimal("10"),
+                sale_date=day,
+                sale_price=Decimal("13"),
+            ),
+        ]
+        expected_ids = [
+            str(sale.pk)
+            for sale in sorted(rows, key=lambda row: (row.sale_date, row.pk))
+        ]
+        response = self._get("sales")
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(expected_ids, [row["id"] for row in response.data["results"]])
+
+    def test_generations_same_day_tie_break_by_id(self):
+        day = datetime.date(2026, 1, 15)
+        rows = [
+            HoldingAccountGeneration.objects.create(
+                position=self.position,
+                date=day,
+                event=HoldingAccountGeneration.Event.DIVIDEND,
+                amount=Decimal("1"),
+                cost_basis=Decimal("100"),
+            ),
+            HoldingAccountGeneration.objects.create(
+                position=self.position,
+                date=day,
+                event=HoldingAccountGeneration.Event.FEE,
+                amount=Decimal("-0.5"),
+                cost_basis=Decimal("100"),
+            ),
+        ]
+        expected_ids = [
+            str(generation.pk)
+            for generation in sorted(rows, key=lambda row: (row.date, row.pk))
+        ]
+        response = self._get("generations")
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(expected_ids, [row["id"] for row in response.data["results"]])
 
     def test_available_lots_exclude_zero_remaining(self):
         open_lot = HoldingAccountAction.objects.create(

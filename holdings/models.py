@@ -390,7 +390,7 @@ class HoldingAccountAction(models.Model):
         )
 
     class Meta:
-        ordering = ["purchased_on"]
+        ordering = ["purchased_on", "id"]
         indexes = [
             models.Index(fields=["purchased_on"]),
             models.Index(fields=["action"]),
@@ -447,7 +447,7 @@ class HoldingAccountSale(models.Model):
         return self.position_sale.profit()
 
     class Meta:
-        ordering = ["sale_date"]
+        ordering = ["sale_date", "id"]
         indexes = [
             models.Index(fields=["purchase_date"]),
             models.Index(fields=["sale_date"]),
@@ -504,7 +504,7 @@ class HoldingAccountGeneration(models.Model):
         )
 
     class Meta:
-        ordering = ["date"]
+        ordering = ["date", "id"]
         indexes = [
             models.Index(fields=["date"]),
         ]

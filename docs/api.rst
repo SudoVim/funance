@@ -257,11 +257,13 @@ Holdings, from ``holdings/api.py``:
 * ``holding_account_positions`` — list and retrieve. Filter list with
   ``holding_account`` (UUID), ``portfolio`` (UUID on the account's
   portfolio), ``ticker`` (case-insensitive ``ticker_symbol``), and
-  ``open=true`` (``quantity`` greater than zero). Detail ``GET`` actions:
-  ``actions`` (paginated buy/sell rows),
-  ``sales`` (paginated FIFO lots), ``generations`` (paginated cash
-  events), and ``available_lots`` (paginated open buys with
-  ``remaining_quantity`` greater than zero). Another owner's position
+  ``open=true`` (``quantity`` greater than zero). Nested ``GET`` routes:
+  ``.../actions/``, ``.../sales/``, ``.../generations/``, and
+  ``.../available_lots/`` (all paginated). ``actions`` returns buy/sell
+  rows; ``sales`` returns FIFO lots; ``generations`` returns cash events;
+  ``available_lots`` returns open buys with ``remaining_quantity``
+  greater than zero. Each list orders by its date field, then ``id``.
+  Another owner's position
   returns 404. ``cost_basis`` on retrieve is the value
   ``sync_positions`` stored on the position. As-of remaining cost is
   ``holdings.account.cost_basis_as_of``, which FIFO-replays stored
