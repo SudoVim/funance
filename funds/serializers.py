@@ -6,9 +6,11 @@ from rest_framework import serializers
 from typing_extensions import override
 
 from api.fields import RelatedIdField
+from funds.holdings_snapshot_import import replace_snapshot_holdings
 from funds.models import (
     Fund,
     FundHoldingsSnapshot,
+    FundHoldingsSnapshotHolding,
     FundTemplate,
     FundVersion,
     FundVersionAllocation,
@@ -832,8 +834,41 @@ class FundTemplateSerializer(serializers.ModelSerializer):
         return attrs
 
 
+class FundHoldingsSnapshotHoldingSerializer(serializers.ModelSerializer):
+    symbol = serializers.CharField(source="ticker.symbol", read_only=True)
+
+    class Meta:
+        model = FundHoldingsSnapshotHolding
+        fields = [
+            "id",
+            "symbol",
+            "weight",
+        ]
+        read_only_fields = fields
+
+
+class FundHoldingsSnapshotHoldingWriteSerializer(serializers.Serializer):
+    symbol = serializers.CharField()
+    weight = serializers.DecimalField(max_digits=12, decimal_places=8)
+
+    def validate_weight(self, value: decimal.Decimal) -> decimal.Decimal:
+        if value <= 0:
+            raise serializers.ValidationError("Weight must be greater than zero.")
+        return value
+
+
 class FundHoldingsSnapshotSerializer(serializers.ModelSerializer):
     serializer_related_field = RelatedIdField
+    holdings = FundHoldingsSnapshotHoldingWriteSerializer(
+        many=True,
+        required=False,
+        write_only=True,
+    )
+    holdings_rows = FundHoldingsSnapshotHoldingSerializer(
+        many=True,
+        read_only=True,
+        source="holdings",
+    )
 
     class Meta:
         model = FundHoldingsSnapshot
@@ -841,11 +876,34 @@ class FundHoldingsSnapshotSerializer(serializers.ModelSerializer):
             "id",
             "name",
             "as_of_date",
+            "holdings",
+            "holdings_rows",
             "created_at",
             "updated_at",
         ]
         read_only_fields = [
             "id",
+            "holdings_rows",
             "created_at",
             "updated_at",
         ]
+
+    @override
+    def create(self, validated_data: dict[str, Any]) -> FundHoldingsSnapshot:
+        holdings_data = validated_data.pop("holdings", None)
+        snapshot = super().create(validated_data)
+        if holdings_data:
+            _ = replace_snapshot_holdings(snapshot, holdings_data)
+        return snapshot
+
+
+class FundHoldingsSnapshotImportSerializer(serializers.Serializer):
+    holdings = FundHoldingsSnapshotHoldingWriteSerializer(many=True, required=False)
+
+    @override
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if not attrs.get("holdings"):
+            raise serializers.ValidationError(
+                {"holdings": "Provide a holdings array in JSON or upload a CSV file."}
+            )
+        return attrs
