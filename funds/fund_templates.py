@@ -10,9 +10,9 @@ from decimal import Decimal
 from typing import Protocol, cast
 
 from django.db import transaction
-from django_rq import job
 from django.db.models import prefetch_related_objects
 from django.utils import timezone
+from django_rq import job
 
 from funds.models import (
     Fund,
