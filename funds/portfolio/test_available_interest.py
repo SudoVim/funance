@@ -130,6 +130,8 @@ class AvailableInterestTests(TestCase):
         self.assertEqual(2, len(fund_row["tickers"]))
         symbols = [row["symbol"] for row in fund_row["tickers"]]
         self.assertEqual(["AAPL", "MSFT"], symbols)
-        by_symbol = {row["symbol"]: row["available_interest"] for row in fund_row["tickers"]}
+        by_symbol = {
+            row["symbol"]: row["available_interest"] for row in fund_row["tickers"]
+        }
         self.assertIsNotNone(by_symbol["AAPL"])
         self.assertIsNone(by_symbol["MSFT"])
