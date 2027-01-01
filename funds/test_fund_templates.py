@@ -9,6 +9,7 @@ from funds.fund_templates import (
     apply_filter_rules,
     compute_template_target_shares,
     distribute_integer_shares,
+    sync_auto_fund_template_targets,
     sync_fund_template_targets,
 )
 from funds.funds import create_new_version
@@ -262,6 +263,158 @@ class FundTemplateSyncTests(TestCase):
         advance_fund_template_dca(self.derived_version)
         total = sum(row.shares for row in self.derived_version.allocations.all())
         self.assertLessEqual(total, self.derived_version.shares)
+
+
+class FundTemplateAutoSyncTests(TestCase):
+    def setUp(self):
+        self.account = Account.objects.create(
+            username="auto-sync-user",
+            first_name="A",
+            last_name="S",
+            email="auto-sync@example.com",
+        )
+        self.portfolio = Portfolio.objects.create(owner=self.account, name="Main")
+        self.source_fund = Fund.objects.create(
+            owner=self.account,
+            portfolio=self.portfolio,
+            name="Source",
+        )
+        self.derived_fund = Fund.objects.create(
+            owner=self.account,
+            portfolio=self.portfolio,
+            name="Derived",
+        )
+        self.portfolio_version = PortfolioVersion.objects.create(
+            portfolio=self.portfolio,
+            active=True,
+            shares=10000,
+        )
+        self.source_version = FundVersion.objects.create(
+            fund=self.source_fund,
+            active=True,
+            portfolio_version=self.portfolio_version,
+            shares=1000,
+        )
+        self.derived_version = FundVersion.objects.create(
+            fund=self.derived_fund,
+            active=True,
+            portfolio_version=self.portfolio_version,
+            shares=1000,
+        )
+        self.source_fund.active_version = self.source_version
+        self.source_fund.save(update_fields=["active_version"])
+        self.derived_fund.active_version = self.derived_version
+        self.derived_fund.save(update_fields=["active_version"])
+        self.aapl = Ticker.objects.create(symbol="AAPL", current_price=Decimal("10"))
+        FundVersionAllocation.objects.create(
+            version=self.source_version,
+            ticker=self.aapl,
+            shares=1000,
+        )
+        FundVersionAllocation.objects.create(
+            version=self.derived_version,
+            ticker=self.aapl,
+            shares=400,
+        )
+        self.auto_template = FundTemplate.objects.create(
+            owner=self.account,
+            name="Auto",
+            derived_fund=self.derived_fund,
+            source_type=FundTemplate.SourceType.INTERNAL_FUND,
+            source_fund=self.source_fund,
+            auto_sync_targets=True,
+        )
+        self.skipped_fund = Fund.objects.create(
+            owner=self.account,
+            portfolio=self.portfolio,
+            name="Manual only",
+        )
+        skipped_version = FundVersion.objects.create(
+            fund=self.skipped_fund,
+            active=True,
+            portfolio_version=self.portfolio_version,
+            shares=1000,
+        )
+        self.skipped_fund.active_version = skipped_version
+        self.skipped_fund.save(update_fields=["active_version"])
+        FundVersionAllocation.objects.create(
+            version=skipped_version,
+            ticker=self.aapl,
+            shares=100,
+            target_shares=0,
+        )
+        self.manual_template = FundTemplate.objects.create(
+            owner=self.account,
+            name="Manual",
+            derived_fund=self.skipped_fund,
+            source_type=FundTemplate.SourceType.INTERNAL_FUND,
+            source_fund=self.source_fund,
+            auto_sync_targets=False,
+        )
+
+    def test_auto_sync_updates_only_enabled_templates(self):
+        self.assertIsNone(self.auto_template.last_targets_synced_at)
+        synced = sync_auto_fund_template_targets()
+        self.assertEqual(1, synced)
+        self.auto_template.refresh_from_db()
+        self.manual_template.refresh_from_db()
+        self.assertIsNotNone(self.auto_template.last_targets_synced_at)
+        self.assertIsNone(self.manual_template.last_targets_synced_at)
+        self.assertEqual(
+            1000,
+            self.derived_version.allocations.get(ticker=self.aapl).target_shares,
+        )
+        self.assertEqual(
+            0,
+            self.skipped_fund.active_version.allocations.get(
+                ticker=self.aapl
+            ).target_shares,
+        )
+
+    def test_auto_sync_continues_after_one_template_fails(self):
+        broken_fund = Fund.objects.create(
+            owner=self.account,
+            portfolio=self.portfolio,
+            name="Broken derived",
+        )
+        broken_version = FundVersion.objects.create(
+            fund=broken_fund,
+            active=True,
+            portfolio_version=self.portfolio_version,
+            shares=1000,
+        )
+        broken_fund.active_version = broken_version
+        broken_fund.save(update_fields=["active_version"])
+        broken_template = FundTemplate.objects.create(
+            owner=self.account,
+            name="Broken",
+            derived_fund=broken_fund,
+            source_type=FundTemplate.SourceType.INTERNAL_FUND,
+            source_fund=self.source_fund,
+            auto_sync_targets=True,
+        )
+        empty_source = Fund.objects.create(
+            owner=self.account,
+            portfolio=self.portfolio,
+            name="Empty source",
+        )
+        empty_version = FundVersion.objects.create(
+            fund=empty_source,
+            active=True,
+            portfolio_version=self.portfolio_version,
+            shares=1000,
+        )
+        empty_source.active_version = empty_version
+        empty_source.save(update_fields=["active_version"])
+        broken_template.source_fund = empty_source
+        broken_template.save(update_fields=["source_fund"])
+
+        synced = sync_auto_fund_template_targets()
+        self.assertEqual(1, synced)
+        broken_template.refresh_from_db()
+        self.auto_template.refresh_from_db()
+        self.assertIsNone(broken_template.last_targets_synced_at)
+        self.assertIsNotNone(self.auto_template.last_targets_synced_at)
 
 
 class ExternalSnapshotTemplateTests(TestCase):

@@ -20,7 +20,8 @@ formatters. They are not model fields.
 Background work is django-rq. Queues are ``default`` and ``low`` in
 ``funance/settings.py``. Jobs use ``@job`` and ``.delay()``. Celery is
 installed and unused. ``funance/schedules.py`` is imported by
-``run_scheduler`` and is empty.
+``run_scheduler`` and registers recurring cron jobs (see pattern id
+``fund-template-auto-sync``).
 
 Domain functions
 ----------------

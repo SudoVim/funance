@@ -31,7 +31,11 @@ Funds, from ``funds/api.py``:
   require ``derived_fund``, optional ``source_fund``, and optional
   ``holdings_snapshot`` to belong to ``request.user``. Detail ``POST``
   ``sync_targets`` recomputes ``target_shares`` on the derived fund's
-  active version without changing planning ``shares``.
+  active version without changing planning ``shares``. Templates with
+  ``auto_sync_targets`` true are included in the scheduled RQ job
+  ``sync_auto_fund_template_targets_job`` (weekly via ``run_scheduler``;
+  pattern id ``fund-template-auto-sync``). Manual ``sync_targets`` and
+  fund-version ``sync_template_targets`` remain available for any template.
 * ``fund_holdings_snapshots`` — list, retrieve, create (external template
   sources; holdings rows are created in Django admin for now).
 * ``fund_versions`` — list, retrieve, update. Filter with
