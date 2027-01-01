@@ -140,7 +140,7 @@ Funds, from ``funds/api.py``:
   not include trade-window fields.
 * ``portfolios`` — list and retrieve. Detail ``POST``:
   ``update_tickers``, ``sync_performance``, ``create_new_versions``.
-  Detail ``GET``: ``recent_activity``, ``shopping_list``,
+  Detail ``GET``: ``recent_activity``, ``shopping_list``, ``drift``,
   ``available_interest``, ``funds/{fund_id}/activity``,
   ``funds/{fund_id}/tickers/{symbol}/activity``, and
   ``funds/{fund_id}/tickers/{symbol}/available_interest``.
@@ -188,6 +188,35 @@ Funds, from ``funds/api.py``:
   ``holdings/trade_window.py`` for that row's anchor).
   ``PUT /api/v1/portfolios/{id}/shopping_list/checks/`` saves one
   check. Purpose and assumptions are on :doc:`funds`.
+  ``GET /api/v1/portfolios/{id}/drift/`` returns per-ticker
+  ``template_weight``, ``planning_weight``, and ``holding_weight``
+  from ``funds/drift.py``, with the same ticker rolled up across funds
+  on the active portfolio version (summed planning budgets, portfolio-
+  scope holding values). ``template_weight`` is ``null`` when a
+  contributing fund has no ``FundTemplate`` link or when that ticker
+  only appears on funds without templates. Weights are decimal strings
+  (eight places). Pairwise fields are ``planning_vs_template``,
+  ``holdings_vs_planning``, and ``holdings_vs_template``; optional
+  breach booleans appear when ``absolute_band_pct`` is set (percent
+  points converted to a weight band, for example ``5`` → ``0.05``).
+  Optional ``basis`` is ``holdings_vs_planning`` (default),
+  ``planning_vs_template``, or ``holdings_vs_template`` (echoed on
+  the payload; all pairwise metrics are still returned). Optional
+  ``as_of`` (``YYYY-MM-DD``) is echoed on the payload only; it does
+  **not** select valuation prices — holdings always use live
+  ``Ticker.current_price``, same as the shopping list (not a
+  historical valuation date). For trade-window semantics of ``as_of``
+  elsewhere, see optional ``as_of`` on ``fund_versions`` and
+  ``shopping_list`` above (`holdings/trade_window.py`).
+  v1 returns ``tickers`` only for symbols on an in-scope active
+  fund allocation; brokerage positions with no allocation on the
+  active portfolio version do not appear. Tickers with a missing or
+  zero ``current_price`` stay in the rollup with zero holding value;
+  the shopping list omits such symbols from ``items`` instead.
+  Breach flags use strict ``abs(delta) > band`` when
+  ``absolute_band_pct`` is set. Invalid ``basis``,
+  ``absolute_band_pct``, or ``as_of`` is 400. Unauthenticated
+  requests are 401. Another owner's portfolio is 404.
 * ``portfolio_versions``, ``portfolio_weeks``, ``portfolio_months``,
   ``portfolio_quarters`` — list and retrieve.
   ``PortfolioVersionSerializer`` includes read-only ``committed_at``

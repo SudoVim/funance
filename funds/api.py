@@ -15,6 +15,7 @@ from typing_extensions import override
 
 from api.query import filter_bool, filter_uuid
 from django_helpers.prefetch import prefetch
+from funds.drift import parse_absolute_band_pct, parse_basis, portfolio_drift
 from funds.fund_templates import (
     advance_fund_template_dca,
     sync_fund_template_targets,
@@ -633,7 +634,7 @@ class PortfolioViewSet(
     @override
     def get_queryset(self) -> QuerySet[Portfolio]:
         queryset = Portfolio.objects.filter(owner=self.request.user)
-        if self.action == "shopping_list":
+        if self.action in ("shopping_list", "drift"):
             return (
                 queryset.select_related("active_version")
                 .prefetch_related(*SHOPPING_LIST_PREFETCH)
@@ -687,6 +688,34 @@ class PortfolioViewSet(
             context=self.get_serializer_context(),
         )
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["get"])
+    def drift(self, request: Request, pk: str | None = None) -> Response:
+        """
+        Per-ticker template, planning, and holding weights with pairwise drift.
+        """
+        try:
+            basis = parse_basis(request.query_params.get("basis"))
+        except ValueError as exc:
+            raise ValidationError({"basis": str(exc)}) from None
+        try:
+            absolute_band_pct = parse_absolute_band_pct(
+                request.query_params.get("absolute_band_pct")
+            )
+        except ValueError as exc:
+            raise ValidationError({"absolute_band_pct": str(exc)}) from None
+        try:
+            as_of = parse_as_of(request.query_params.get("as_of"))
+        except ValueError as exc:
+            raise ValidationError({"as_of": "Use YYYY-MM-DD."}) from exc
+        return Response(
+            portfolio_drift(
+                self.get_object(),
+                basis=basis,
+                absolute_band_pct=absolute_band_pct,
+                as_of=as_of,
+            )
+        )
 
     @action(detail=True, methods=["get"])
     def shopping_list(self, request: Request, pk: str | None = None) -> Response:
