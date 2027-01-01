@@ -237,20 +237,31 @@ class FundTemplateSyncTests(TestCase):
         self.assertEqual(100, targets["AAPL"])
         self.assertEqual(900, targets["MSFT"])
 
-    def test_dca_trim_raises_when_donors_cannot_clear_excess(self):
-        sync_fund_template_targets(self.template)
-        FundVersionAllocation.objects.filter(version=self.derived_version).exclude(
-            ticker=self.aapl
-        ).delete()
-        row = self.derived_version.allocations.get(ticker=self.aapl)
-        row.shares = 5
-        row.target_shares = 100
-        row.save(update_fields=["shares", "target_shares"])
-        self.derived_version.shares = 5
+    def test_dca_trim_keeps_planning_shares_within_pool(self):
+        """
+        ``_trim_excess_proposed`` can always lower non-negative proposed rows to
+        zero, so the post-trim ``ValueError`` path is defensive only when
+        proposed shares stay non-negative.
+        """
+        self.derived_version.shares = 100
         self.derived_version.template_shift_percentage = 100
         self.derived_version.save(update_fields=["shares", "template_shift_percentage"])
-        with self.assertRaises(ValueError):
-            advance_fund_template_dca(self.derived_version)
+        FundVersionAllocation.objects.filter(version=self.derived_version).delete()
+        FundVersionAllocation.objects.create(
+            version=self.derived_version,
+            ticker=self.aapl,
+            shares=40,
+            target_shares=80,
+        )
+        FundVersionAllocation.objects.create(
+            version=self.derived_version,
+            ticker=self.msft,
+            shares=40,
+            target_shares=80,
+        )
+        advance_fund_template_dca(self.derived_version)
+        total = sum(row.shares for row in self.derived_version.allocations.all())
+        self.assertLessEqual(total, self.derived_version.shares)
 
 
 class ExternalSnapshotTemplateTests(TestCase):

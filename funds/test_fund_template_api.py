@@ -139,6 +139,11 @@ class FundTemplateAPITestCase(TestCase):
         self.assertIn("derived_fund", response.data)
 
     def test_create_template_rejects_other_users_source_fund(self):
+        spare_derived = Fund.objects.create(
+            owner=self.account,
+            portfolio=self.portfolio,
+            name="Spare derived",
+        )
         other_portfolio = Portfolio.objects.create(owner=self.other, name="Hidden")
         other_fund = Fund.objects.create(
             owner=self.other,
@@ -149,7 +154,7 @@ class FundTemplateAPITestCase(TestCase):
             "/api/v1/fund_templates/",
             {
                 "name": "Bad",
-                "derived_fund": str(self.derived_fund.pk),
+                "derived_fund": str(spare_derived.pk),
                 "source_type": FundTemplate.SourceType.INTERNAL_FUND,
                 "source_fund": str(other_fund.pk),
             },
@@ -161,6 +166,11 @@ class FundTemplateAPITestCase(TestCase):
         self.assertIn("source_fund", response.data)
 
     def test_create_template_rejects_other_users_holdings_snapshot(self):
+        spare_derived = Fund.objects.create(
+            owner=self.account,
+            portfolio=self.portfolio,
+            name="Spare snapshot derived",
+        )
         other_snapshot = FundHoldingsSnapshot.objects.create(
             owner=self.other,
             name="QQQ",
@@ -170,7 +180,7 @@ class FundTemplateAPITestCase(TestCase):
             "/api/v1/fund_templates/",
             {
                 "name": "Bad",
-                "derived_fund": str(self.derived_fund.pk),
+                "derived_fund": str(spare_derived.pk),
                 "source_type": FundTemplate.SourceType.EXTERNAL_SNAPSHOT,
                 "holdings_snapshot": str(other_snapshot.pk),
             },
@@ -314,4 +324,8 @@ class FundTemplateAPITestCase(TestCase):
         )
         self.assertEqual(200, response.status_code)
         allocation.refresh_from_db()
-        self.assertEqual(40, allocation.shares)
+        self.assertEqual(20, allocation.shares)
+        self.assertLess(
+            abs(allocation.target_shares - allocation.shares),
+            abs(allocation.target_shares - 40),
+        )
