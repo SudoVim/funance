@@ -14,7 +14,12 @@ from funds.models import Fund, FundVersion, FundVersionAllocation, ShoppingListC
 from funds.portfolio.models import Portfolio, PortfolioVersion
 from funds.portfolio.portfolio import create_new_versions
 from funds.shopping_list import parse_threshold, save_shopping_list_check, shopping_list
-from holdings.models import HoldingAccount, HoldingAccountPosition
+from holdings.models import (
+    HoldingAccount,
+    HoldingAccountAction,
+    HoldingAccountPosition,
+)
+from holdings.trade_window import sale_order_session_date
 from tickers.models import Ticker
 
 
@@ -231,6 +236,35 @@ class ShoppingListCalculationTests(ShoppingListFixture):
         self.assertEqual([], payload["skipped_no_price"])
         self.assertNotIn(str(unlinked.pk), [row["fund_id"] for row in item["funds"]])
         self.assertNotIn(str(stale.pk), [row["fund_id"] for row in item["funds"]])
+
+    def test_trade_window_fields_use_side_specific_as_of(self):
+        reference = datetime.date(2026, 6, 25)
+        _, version = self.add_fund("Growth")
+        self.add_allocation(version, "AAPL", 70, Decimal("200"))
+        self.add_allocation(version, "MSFT", 180, Decimal("100"))
+        self.add_position("AAPL", Decimal("15.5"))
+        position = self.add_position("MSFT", Decimal("0"))
+        buy_day = reference - datetime.timedelta(days=5)
+        HoldingAccountAction.objects.create(
+            position=position,
+            purchased_on=buy_day,
+            action=HoldingAccountAction.Action.BUY,
+            quantity=Decimal("1"),
+            price=Decimal("100"),
+            remaining_quantity=Decimal("1"),
+        )
+
+        payload = shopping_list(self.portfolio, reference_as_of=reference)
+        sell = next(item for item in payload["items"] if item["side"] == "SELL")
+        buy = next(item for item in payload["items"] if item["side"] == "BUY")
+        self.assertEqual(30, payload["trade_window_days"])
+        self.assertEqual(
+            sale_order_session_date(reference).isoformat(),
+            sell["trade_window_as_of"],
+        )
+        self.assertEqual(reference.isoformat(), buy["trade_window_as_of"])
+        self.assertIsNone(sell["last_buy_on"])
+        self.assertEqual(buy_day.isoformat(), buy["last_buy_on"])
 
     def test_sells_come_before_buys_and_sort_by_amount_then_ticker(self):
         _, version = self.add_fund("Growth")

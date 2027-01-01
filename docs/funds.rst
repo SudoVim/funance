@@ -297,6 +297,13 @@ Trade size:
 * ``checked`` is joined from ``ShoppingListCheck`` rows on the
   active portfolio version. A matching ``(ticker, side)`` with
   ``checked=True`` is ``true``. Every other row is ``false``.
+* ``trade_window_days`` is 30. Each item includes ``last_buy_on`` and
+  ``last_sell_on`` (``YYYY-MM-DD`` or null) from ``holdings.trade_window``
+  for linked brokerage accounts. The backward window anchor
+  ``trade_window_as_of`` is the request ``as_of`` (default
+  ``timezone.localdate()``) on buy rows and the Monday sale session
+  derived from that anchor on sell rows, matching fund-version planned
+  sell wash hints. Pattern id ``trade-window-recent-trades``.
 * Money fields in the payload are quantized to two decimal places.
   ``held_quantity`` is the quantity quantized to eight decimal
   places.
