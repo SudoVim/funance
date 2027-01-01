@@ -180,7 +180,6 @@ def portfolio_drift(
             }
         )
 
-    rows.sort(key=lambda row: row["ticker"])
     return {
         "portfolio_id": str(loaded.id),
         "portfolio_version_id": version_id,

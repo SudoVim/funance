@@ -9,7 +9,7 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 
 from accounts.models import Account
 from funds.api import PortfolioViewSet
-from funds.drift import portfolio_drift
+from funds.drift import _breach, portfolio_drift
 from funds.fund_templates import sync_fund_template_targets
 from funds.models import Fund, FundTemplate, FundVersion, FundVersionAllocation
 from funds.portfolio.models import Portfolio, PortfolioVersion
@@ -244,6 +244,62 @@ class DriftApiValidationTests(DriftFixture):
     def test_invalid_basis_returns_400(self):
         response = self.drift_get(basis="invalid")
         self.assertEqual(400, response.status_code)
+
+    def test_invalid_absolute_band_pct_returns_400(self):
+        response = self.drift_get(absolute_band_pct="-1")
+        self.assertEqual(400, response.status_code)
+        response = self.drift_get(absolute_band_pct="not-a-number")
+        self.assertEqual(400, response.status_code)
+
+    def test_invalid_as_of_returns_400(self):
+        response = self.drift_get(as_of="not-a-date")
+        self.assertEqual(400, response.status_code)
+
+    def test_unauthenticated_returns_401(self):
+        request = self.factory.get(f"/api/v1/portfolios/{self.portfolio.pk}/drift/")
+        response = PortfolioViewSet.as_view({"get": "drift"})(
+            request, pk=self.portfolio.pk
+        )
+        self.assertEqual(401, response.status_code)
+
+    def test_empty_active_version_returns_empty_tickers(self):
+        self.portfolio.active_version = None
+        self.portfolio.save(update_fields=["active_version"])
+        response = self.drift_get()
+        self.assertEqual(200, response.status_code)
+        self.assertIsNone(response.data["portfolio_version_id"])
+        self.assertEqual([], response.data["tickers"])
+
+    def test_breach_uses_strict_greater_than_band(self):
+        band = Decimal("0.05")
+        self.assertFalse(_breach(band, band))
+        self.assertFalse(_breach(-band, band))
+        self.assertTrue(_breach(band + Decimal("0.00000001"), band))
+        fund_a, version_a = self.add_fund("Core", portfolio_shares=5000)
+        fund_b, version_b = self.add_fund("Satellite", portfolio_shares=5000)
+        self.add_allocation(version_a, "AAPL", 500, Decimal("100"))
+        self.add_allocation(version_b, "AAPL", 250, Decimal("100"))
+        self.add_allocation(version_a, "MSFT", 500, Decimal("50"))
+        self.add_position("AAPL", Decimal("30"))
+        self.add_position("MSFT", Decimal("10"))
+        anchor = datetime.date(2026, 1, 5)
+        payload = portfolio_drift(
+            self.portfolio,
+            absolute_band_pct=Decimal("25.714286"),
+            as_of=anchor,
+        )
+        aapl = next(row for row in payload["tickers"] if row["ticker"] == "AAPL")
+        self.assertEqual("0.25714286", aapl["holdings_vs_planning"])
+        self.assertFalse(aapl["holdings_vs_planning_breach"])
+        payload_tight = portfolio_drift(
+            self.portfolio,
+            absolute_band_pct=Decimal("25.714285"),
+            as_of=anchor,
+        )
+        aapl_tight = next(
+            row for row in payload_tight["tickers"] if row["ticker"] == "AAPL"
+        )
+        self.assertTrue(aapl_tight["holdings_vs_planning_breach"])
 
     def test_other_owners_portfolio_returns_404(self):
         hidden = Portfolio.objects.create(owner=self.other, name="Hidden")

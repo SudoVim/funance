@@ -229,9 +229,10 @@ For each ticker emit pairwise metrics, for example:
 notional: shopping list compares summed ``target_budget`` to ``current_value`` per
 ticker. **Policy** vectors ``template_weight`` and ``planning_weight`` use
 **allocation units** (``shares / FundVersion.shares``, same basis as
-``budget_percentage``). The drift API should emit **both** where useful — for
-example ``budget_delta`` and ``holding_weight - planning_weight`` — and document
-which fields drive breach badges versus the shopping list so UI does not disagree
+``budget_percentage``). v1 drift uses weight deltas (for example
+``holdings_vs_planning``); dollar ``budget_delta`` stays on the shopping
+list. A later slice may add dollar fields beside weights; document which
+fields drive breach badges versus the shopping list so UI does not disagree
 when prices move.
 
 Query param ``basis=planning_vs_template|holdings_vs_planning|holdings_vs_template``
@@ -264,10 +265,11 @@ space** before computing brokerage sells.
 Suggested backend PR slices
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-1. **``funds/drift.py`` + GET ``/portfolios/{id}/drift/``** — holdings vs
-   planning only on ``master``; optional breach bands via **query params** only;
-   extend with ``template_weight`` after ``T3``/``target_shares`` migration
-   (:doc:`fund-templates-report` slice table).
+1. **``funds/drift.py`` + GET ``/portfolios/{id}/drift/``** — **shipped**
+   (per-ticker ``template_weight``, ``planning_weight``, ``holding_weight``,
+   optional ``absolute_band_pct`` breach bands via query params; pairwise
+   weight deltas in v1 — dollar ``budget_delta`` remains on the shopping
+   list for execution gaps).
 2. **Migration + policy defaults** on ``Portfolio`` — **persisted** bands per
    ``basis`` (replaces ad-hoc query params for defaults).
 3. **``preview_shopping_list_impact``** and **``preview_template_dca_step``**
