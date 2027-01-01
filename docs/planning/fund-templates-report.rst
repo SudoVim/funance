@@ -295,7 +295,7 @@ Holdings and external ingestion
    * - Target refresh + DCA glide jobs
      - Partial
      - POST ``sync_targets`` / ``sync_template_targets`` / ``advance_template_dca``;
-       RQ ``auto_sync_targets`` job not shipped
+       RQ ``auto_sync_targets`` job shipped (T6)
 
 Fund templates: tracking another fund's weights
 -----------------------------------------------

@@ -7,6 +7,7 @@ from typing_extensions import override
 class Command(RQCommand):
     @override
     def handle(self, *args: Any, **kwargs: Any):
-        import funance.schedules  # pyright: ignore[reportUnusedImport]
+        from funance.schedules import register_schedules
 
+        register_schedules()
         return super(Command, self).handle(*args, **kwargs)

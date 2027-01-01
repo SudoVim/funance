@@ -4,6 +4,7 @@ Fund template weight computation, target sync, and DCA glide toward targets.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Protocol, cast
@@ -11,6 +12,7 @@ from typing import Protocol, cast
 from django.db import transaction
 from django.db.models import prefetch_related_objects
 from django.utils import timezone
+from django_rq import job
 
 from funds.models import (
     Fund,
@@ -20,6 +22,8 @@ from funds.models import (
     FundVersionAllocation,
 )
 from tickers.models import Ticker
+
+logger = logging.getLogger(__name__)
 
 
 class TemplateWeightsSource(Protocol):
@@ -380,3 +384,35 @@ def copy_template_shift_to_new_version(
     if template is None:
         return fund_version.template_shift_percentage
     return template.template_shift_percentage
+
+
+def sync_auto_fund_template_targets() -> int:
+    """
+    Sync ``target_shares`` for every template with ``auto_sync_targets`` enabled.
+
+    Manual ``POST …/sync_targets/`` and ``POST …/sync_template_targets/`` remain
+    available for any template regardless of this flag.
+    """
+    templates = FundTemplate.objects.filter(auto_sync_targets=True).select_related(
+        "derived_fund",
+        "derived_fund__active_version",
+        "source_fund",
+        "holdings_snapshot",
+    )
+    synced = 0
+    for template in templates:
+        try:
+            _ = sync_fund_template_targets(template)
+        except Exception:
+            logger.exception(
+                "Auto fund template target sync failed for template pk=%s",
+                template.pk,
+            )
+            continue
+        synced += 1
+    return synced
+
+
+@job("low")
+def sync_auto_fund_template_targets_job() -> None:
+    _ = sync_auto_fund_template_targets()
