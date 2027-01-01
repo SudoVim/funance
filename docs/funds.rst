@@ -305,7 +305,10 @@ Trade size:
   derived from that anchor on sell rows, matching fund-version planned
   sell wash hints. At most two ``PortfolioTradeWindowIndex`` loads run
   per request (buy and sell anchors); when ``as_of`` is already the sale
-  session Monday, sell and buy rows share one index. Pattern id
+  session Monday, sell and buy rows share one index. The shopping-list
+  API tests in ``funds/test_shopping_list.py`` pin measured query ceilings
+  (13 with one index, 16 with two) and assert ticker count does not
+  change query count within each case. Pattern id
   ``trade-window-recent-trades``.
 * Money fields in the payload are quantized to two decimal places.
   ``held_quantity`` is the quantity quantized to eight decimal
