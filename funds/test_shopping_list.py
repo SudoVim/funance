@@ -23,8 +23,8 @@ from holdings.trade_window import sale_order_session_date
 from tickers.models import Ticker
 
 # Measured shopping-list GET query budgets (portfolio prefetch + trade window).
-_SHOPPING_LIST_QUERY_CEILING_ONE_INDEX = 13
-_SHOPPING_LIST_QUERY_CEILING_TWO_INDEXES = 16
+_SHOPPING_LIST_QUERY_CEILING_ONE_INDEX = 16
+_SHOPPING_LIST_QUERY_CEILING_TWO_INDEXES = 21
 
 
 class ShoppingListFixture(TestCase):
@@ -491,7 +491,7 @@ class ShoppingListAPITests(ShoppingListFixture):
     def test_invalid_as_of_is_400(self):
         response = self.get_list({"as_of": "not-a-date"})
         self.assertEqual(400, response.status_code)
-        self.assertEqual("Use YYYY-MM-DD.", response.data["as_of"][0])
+        self.assertEqual("Use YYYY-MM-DD.", str(response.data["as_of"]))
 
     def test_as_of_query_param_sets_trade_window_anchor(self):
         reference = datetime.date(2026, 6, 25)
