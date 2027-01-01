@@ -238,6 +238,7 @@ class FundVersionAllocationSerializer(serializers.ModelSerializer):
             "id",
             "version",
             "ticker",
+            "target_shares",
             "last_buy_on",
             "last_sell_on",
             "previous_position_confidence_percentage",
@@ -804,6 +805,30 @@ class FundTemplateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"holdings_snapshot": "Required for external_snapshot templates."}
             )
+
+        request = self.context.get("request")
+        user = getattr(request, "user", None)
+        if user is not None and getattr(user, "is_authenticated", False):
+            derived_fund = attrs.get(
+                "derived_fund",
+                getattr(self.instance, "derived_fund", None),
+            )
+            if derived_fund is not None and derived_fund.owner_id != user.pk:
+                raise serializers.ValidationError(
+                    {"derived_fund": "Fund must belong to the authenticated user."}
+                )
+            if source_fund is not None and source_fund.owner_id != user.pk:
+                raise serializers.ValidationError(
+                    {"source_fund": "Fund must belong to the authenticated user."}
+                )
+            if holdings_snapshot is not None and holdings_snapshot.owner_id != user.pk:
+                raise serializers.ValidationError(
+                    {
+                        "holdings_snapshot": (
+                            "Holdings snapshot must belong to the authenticated user."
+                        )
+                    }
+                )
         return attrs
 
 

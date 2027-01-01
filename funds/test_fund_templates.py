@@ -21,6 +21,7 @@ from funds.models import (
     FundVersionAllocation,
 )
 from funds.portfolio.models import Portfolio, PortfolioVersion
+from holdings.models import HoldingAccount, HoldingAccountPosition
 from tickers.models import Ticker
 
 
@@ -37,6 +38,15 @@ class DistributeIntegerSharesTests(TestCase):
 
 
 class FilterRulesTests(TestCase):
+    def test_sector_filter_excludes_empty_sector(self):
+        raw = {"AAPL": Decimal("1")}
+        with self.assertRaises(ValueError):
+            apply_filter_rules(
+                raw,
+                {"sectors": ["Technology"]},
+                {"AAPL": ""},
+            )
+
     def test_min_weight_and_renormalize(self):
         raw = {
             "AAPL": Decimal("0.40"),
@@ -185,6 +195,62 @@ class FundTemplateSyncTests(TestCase):
             a.ticker.symbol: a.target_shares for a in new_version.allocations.all()
         }
         self.assertEqual(old_targets, new_targets)
+
+    def test_cash_sleeve_invests_fraction_of_pool(self):
+        self.template.renormalize_mode = FundTemplate.RenormalizeMode.CASH_SLEEVE
+        self.template.target_invested_percent = 50
+        self.template.save(
+            update_fields=["renormalize_mode", "target_invested_percent"]
+        )
+        sync_fund_template_targets(self.template)
+        total_targets = sum(
+            row.target_shares for row in self.derived_version.allocations.all()
+        )
+        self.assertEqual(500, total_targets)
+
+    def test_brokerage_weight_basis_uses_position_value(self):
+        holding = HoldingAccount.objects.create(
+            owner=self.account,
+            portfolio=self.portfolio,
+            name="Broker",
+            number="1",
+        )
+        HoldingAccountPosition.objects.create(
+            holding_account=holding,
+            ticker=self.aapl,
+            ticker_symbol="AAPL",
+            quantity=Decimal("1"),
+            cost_basis=Decimal("100"),
+        )
+        HoldingAccountPosition.objects.create(
+            holding_account=holding,
+            ticker=self.msft,
+            ticker_symbol="MSFT",
+            quantity=Decimal("9"),
+            cost_basis=Decimal("900"),
+        )
+        self.template.weight_basis = FundTemplate.WeightBasis.BROKERAGE
+        self.template.filter_rules = {}
+        self.template.save(update_fields=["weight_basis", "filter_rules"])
+        targets = compute_template_target_shares(self.template, self.derived_version)
+        self.assertEqual(1000, sum(targets.values()))
+        self.assertEqual(100, targets["AAPL"])
+        self.assertEqual(900, targets["MSFT"])
+
+    def test_dca_trim_raises_when_donors_cannot_clear_excess(self):
+        sync_fund_template_targets(self.template)
+        FundVersionAllocation.objects.filter(version=self.derived_version).exclude(
+            ticker=self.aapl
+        ).delete()
+        row = self.derived_version.allocations.get(ticker=self.aapl)
+        row.shares = 5
+        row.target_shares = 100
+        row.save(update_fields=["shares", "target_shares"])
+        self.derived_version.shares = 5
+        self.derived_version.template_shift_percentage = 100
+        self.derived_version.save(update_fields=["shares", "template_shift_percentage"])
+        with self.assertRaises(ValueError):
+            advance_fund_template_dca(self.derived_version)
 
 
 class ExternalSnapshotTemplateTests(TestCase):
