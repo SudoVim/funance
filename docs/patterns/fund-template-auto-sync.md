@@ -24,8 +24,9 @@ Manual sync is still allowed for every template:
 The scheduler registers once in ``funance/schedules.py`` when
 ``run_scheduler`` imports that module. Cron id
 ``funance.sync_auto_fund_template_targets``: weekly Sunday 12:00 UTC
-(``0 12 * * 0``). A template that fails sync (for example invalid source data)
-is logged and skipped; other templates in the same run still sync.
+(``0 12 * * 0``). A template whose sync raises any exception (invalid source
+data, database errors, and the like) is logged and skipped; other templates
+in the same run still sync.
 
 ## Seen in
 

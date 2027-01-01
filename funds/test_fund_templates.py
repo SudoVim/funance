@@ -1,5 +1,6 @@
 import datetime
 from decimal import Decimal
+from unittest.mock import patch
 
 from django.test import TestCase
 
@@ -360,15 +361,17 @@ class FundTemplateAutoSyncTests(TestCase):
         self.manual_template.refresh_from_db()
         self.assertIsNotNone(self.auto_template.last_targets_synced_at)
         self.assertIsNone(self.manual_template.last_targets_synced_at)
+        self.derived_version.refresh_from_db()
+        self.skipped_fund.refresh_from_db()
+        skipped_version = self.skipped_fund.active_version
+        self.assertIsNotNone(skipped_version)
         self.assertEqual(
             1000,
             self.derived_version.allocations.get(ticker=self.aapl).target_shares,
         )
         self.assertEqual(
             0,
-            self.skipped_fund.active_version.allocations.get(
-                ticker=self.aapl
-            ).target_shares,
+            skipped_version.allocations.get(ticker=self.aapl).target_shares,
         )
 
     def test_auto_sync_continues_after_one_template_fails(self):
@@ -410,6 +413,47 @@ class FundTemplateAutoSyncTests(TestCase):
         broken_template.save(update_fields=["source_fund"])
 
         synced = sync_auto_fund_template_targets()
+        self.assertEqual(1, synced)
+        broken_template.refresh_from_db()
+        self.auto_template.refresh_from_db()
+        self.assertIsNone(broken_template.last_targets_synced_at)
+        self.assertIsNotNone(self.auto_template.last_targets_synced_at)
+
+    def test_auto_sync_continues_after_unexpected_exception(self):
+        broken_fund = Fund.objects.create(
+            owner=self.account,
+            portfolio=self.portfolio,
+            name="Except derived",
+        )
+        broken_version = FundVersion.objects.create(
+            fund=broken_fund,
+            active=True,
+            portfolio_version=self.portfolio_version,
+            shares=1000,
+        )
+        broken_fund.active_version = broken_version
+        broken_fund.save(update_fields=["active_version"])
+        broken_template = FundTemplate.objects.create(
+            owner=self.account,
+            name="Except",
+            derived_fund=broken_fund,
+            source_type=FundTemplate.SourceType.INTERNAL_FUND,
+            source_fund=self.source_fund,
+            auto_sync_targets=True,
+        )
+        broken_pk = broken_template.pk
+        real_sync = sync_fund_template_targets
+
+        def sync_side_effect(template: FundTemplate):
+            if template.pk == broken_pk:
+                raise RuntimeError("simulated failure")
+            return real_sync(template)
+
+        with patch(
+            "funds.fund_templates.sync_fund_template_targets",
+            side_effect=sync_side_effect,
+        ):
+            synced = sync_auto_fund_template_targets()
         self.assertEqual(1, synced)
         broken_template.refresh_from_db()
         self.auto_template.refresh_from_db()

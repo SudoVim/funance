@@ -403,7 +403,7 @@ def sync_auto_fund_template_targets() -> int:
     for template in templates:
         try:
             _ = sync_fund_template_targets(template)
-        except ValueError:
+        except Exception:
             logger.exception(
                 "Auto fund template target sync failed for template pk=%s",
                 template.pk,
