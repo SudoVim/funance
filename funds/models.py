@@ -662,7 +662,7 @@ class FundHoldingsSnapshot(models.Model):
     name = models.CharField(max_length=128)
     as_of_date = models.DateField()
 
-    holdings: QuerySet["FundHoldingsSnapshotHolding"]
+    holdings: QuerySet["FundHoldingsSnapshotHolding"]  # pyright: ignore[reportUninitializedInstanceVariable]
 
     @override
     def __str__(self) -> str:
