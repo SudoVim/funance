@@ -19,8 +19,8 @@ formatters. They are not model fields.
 
 Background work is django-rq. Queues are ``default`` and ``low`` in
 ``funance/settings.py``. Jobs use ``@job`` and ``.delay()``. Celery is
-installed and unused. ``funance/schedules.py`` is imported by
-``run_scheduler`` and registers recurring cron jobs (see pattern id
+installed and unused. ``run_scheduler`` calls ``register_schedules`` in
+``funance/schedules.py`` to register recurring cron jobs (see pattern id
 ``fund-template-auto-sync``).
 
 Domain functions

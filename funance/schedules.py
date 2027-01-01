@@ -1,8 +1,8 @@
 """
 Register recurring RQ jobs when ``run_scheduler`` starts.
 
-Import side effects are intentional: ``funance.management.commands.run_scheduler``
-loads this module before the scheduler process polls Redis.
+``funance.management.commands.run_scheduler`` calls ``register_schedules`` before
+the scheduler process polls Redis. Importing this module does not touch Redis.
 """
 
 from __future__ import annotations
@@ -29,6 +29,3 @@ def register_schedules() -> None:
                 "auto_sync_targets enabled"
             ),
         )
-
-
-register_schedules()

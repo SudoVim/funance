@@ -57,7 +57,7 @@ Django admin (`/admin`, no trailing slash in the URLconf) is the operational UI 
 - Fund version: allocate from positions, reset portfolio shares to value, apply share actions
 - Portfolio: update tickers, sync performance (weeks/months/quarters), create new versions, reset shares to value
 
-Background work is django-rq, not Celery. Queues are `default` and `low` (`funance/settings.py`). Jobs use `@job` and `.delay()`. Celery is a dependency and is unused. `funance/schedules.py` registers recurring jobs when `run_scheduler` imports it (for example weekly `sync_auto_fund_template_targets_job` for templates with `auto_sync_targets`). Pattern id `fund-template-auto-sync`.
+Background work is django-rq, not Celery. Queues are `default` and `low` (`funance/settings.py`). Jobs use `@job` and `.delay()`. Celery is a dependency and is unused. `funance/schedules.py` defines `register_schedules`; `run_scheduler` calls it at startup (for example weekly `sync_auto_fund_template_targets_job` for templates with `auto_sync_targets`). Pattern id `fund-template-auto-sync`.
 
 `GET /healthz` returns 200 when the process can serve requests. It does not require authentication, and it does not depend on `ALLOWED_HOSTS` matching the probe Host. `/admin` stays the admin entry point. Pattern id `healthz-readiness`.
 

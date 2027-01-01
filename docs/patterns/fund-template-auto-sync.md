@@ -21,8 +21,8 @@ Manual sync is still allowed for every template:
 * ``POST /api/v1/fund_templates/{id}/sync_targets/``
 * ``POST /api/v1/fund_versions/{id}/sync_template_targets/``
 
-The scheduler registers once in ``funance/schedules.py`` when
-``run_scheduler`` imports that module. Cron id
+The scheduler registers once when ``run_scheduler`` calls
+``register_schedules`` in ``funance/schedules.py``. Cron id
 ``funance.sync_auto_fund_template_targets``: weekly Sunday 12:00 UTC
 (``0 12 * * 0``). A template whose sync raises any exception (invalid source
 data, database errors, and the like) is logged and skipped; other templates
