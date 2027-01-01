@@ -113,6 +113,11 @@ Funds, from ``funds/api.py``:
   ``available_interest``, ``funds/{fund_id}/activity``,
   ``funds/{fund_id}/tickers/{symbol}/activity``, and
   ``funds/{fund_id}/tickers/{symbol}/available_interest``.
+  ``GET /api/v1/portfolios/{id}/available_interest/`` returns portfolio-
+  and fund-level value-weighted open-lot yield plus, on each ``funds[]``
+  row, ``tickers[]`` with ``symbol`` and ``available_interest`` for that
+  fund's active version allocations (one batched call; same rate math as
+  the per-ticker URL).
   Detail ``PUT``: ``shopping_list/checks``.
   ``GET /api/v1/portfolios/{id}/recent_activity/`` returns structured
   ``actions``, ``sales`` (FIFO ``HoldingAccountSale`` lots), and
