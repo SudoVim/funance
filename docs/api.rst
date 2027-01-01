@@ -33,7 +33,18 @@ Funds, from ``funds/api.py``:
   ``sync_targets`` recomputes ``target_shares`` on the derived fund's
   active version without changing planning ``shares``.
 * ``fund_holdings_snapshots`` — list, retrieve, create (external template
-  sources; holdings rows are created in Django admin for now).
+  sources). Responses include read-only ``holdings_rows`` (``id``, ``symbol``,
+  ``weight``) for each constituent. ``POST`` create accepts optional writable
+  ``holdings``: ``[{"symbol": "<ticker>", "weight": "<decimal>"}, ...]``. Symbols
+  are trimmed and uppercased; duplicate symbols in one request are merged by
+  summing weights. Unknown symbols create a stub ``Ticker`` row. Weights must
+  be greater than zero. Detail ``POST`` ``import_holdings`` replaces all rows on
+  that snapshot. Send JSON ``{"holdings": [...]}`` or multipart form field
+  ``file`` with a UTF-8 CSV whose header includes ``symbol`` and ``weight``
+  columns. When both ``file`` and JSON ``holdings`` are present, the CSV file
+  is used and JSON holdings are ignored. Invalid symbols or weights return 400;
+  nested create rolls back the snapshot if holdings cannot be written.
+  Snapshots and their holdings are limited to ``request.user``.
 * ``fund_versions`` — list, retrieve, update. Filter with
   ``portfolio_version``, ``fund``, or ``active``. Detail ``POST``
   actions: ``apply_portfolio_share_action``, ``apply_version_actions``,

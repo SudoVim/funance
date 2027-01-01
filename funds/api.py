@@ -5,6 +5,7 @@ from django.db.models import Exists, OuterRef, QuerySet
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -20,6 +21,11 @@ from funds.fund_templates import (
     sync_fund_template_targets_for_version,
 )
 from funds.funds import allocate_from_position, reset_portfolio_to_value
+from funds.holdings_snapshot_import import (
+    HoldingsImportRow,
+    parse_holdings_csv,
+    replace_snapshot_holdings,
+)
 from funds.models import (
     Fund,
     FundHoldingsSnapshot,
@@ -68,6 +74,7 @@ from holdings.trade_window import (
 )
 
 from .serializers import (
+    FundHoldingsSnapshotImportSerializer,
     FundHoldingsSnapshotSerializer,
     FundSerializer,
     FundTemplateSerializer,
@@ -396,16 +403,55 @@ class FundHoldingsSnapshotViewSet(
 ):
     serializer_class = FundHoldingsSnapshotSerializer
     permission_classes = [IsAuthenticated]
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
 
     @override
     def get_queryset(self) -> QuerySet[FundHoldingsSnapshot]:
-        return FundHoldingsSnapshot.objects.filter(
-            owner=self.request.user,
-        ).order_by("-as_of_date", "name")
+        return (
+            FundHoldingsSnapshot.objects.filter(
+                owner=self.request.user,
+            )
+            .prefetch_related("holdings__ticker")
+            .order_by("-as_of_date", "name")
+        )
 
     @override
     def perform_create(self, serializer: BaseSerializer) -> None:
         serializer.save(owner=self.request.user)
+
+    @action(detail=True, methods=["post"], url_path="import_holdings")
+    def import_holdings(self, request: Request, pk: str | None = None) -> Response:
+        snapshot = self.get_object()
+        rows: list[HoldingsImportRow]
+        uploaded = request.FILES.get("file")
+        if uploaded is not None:
+            raw_bytes = uploaded.read()
+            if not isinstance(raw_bytes, (bytes, bytearray)):
+                raw_bytes = bytes(str(raw_bytes), encoding="utf-8")
+            try:
+                text = bytes(raw_bytes).decode("utf-8-sig")
+            except UnicodeDecodeError:
+                return Response(
+                    {"detail": "CSV file must be UTF-8."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            try:
+                rows = parse_holdings_csv(text)
+            except ValueError as exc:
+                return Response(
+                    {"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST
+                )
+        else:
+            body = FundHoldingsSnapshotImportSerializer(data=request.data)
+            if not body.is_valid():
+                return Response(body.errors, status=status.HTTP_400_BAD_REQUEST)
+            rows = body.validated_data["holdings"]
+        try:
+            _ = replace_snapshot_holdings(snapshot, rows)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        serializer = self.get_serializer(snapshot)
+        return Response(serializer.data)
 
 
 def _allocation_history_request(request: Request) -> bool:
