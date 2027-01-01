@@ -1,7 +1,7 @@
 import datetime
 from collections.abc import Callable
 
-from django.db.models import QuerySet
+from django.db.models import Exists, OuterRef, QuerySet
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
@@ -152,8 +152,12 @@ class FundVersionViewSet(
 
     @override
     def get_queryset(self) -> QuerySet[FundVersion]:
+        template_for_fund = FundTemplate.objects.filter(
+            derived_fund_id=OuterRef("fund_id")
+        )
         queryset = (
             FundVersion.objects.filter(fund__owner=self.request.user)
+            .annotate(_has_template=Exists(template_for_fund))
             .select_related(
                 "fund",
                 "fund__portfolio",

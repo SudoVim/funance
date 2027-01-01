@@ -493,6 +493,9 @@ class FundVersionSerializer(serializers.ModelSerializer):
         ]
 
     def get_has_template(self, obj: FundVersion) -> bool:
+        annotated = getattr(obj, "_has_template", None)
+        if annotated is not None:
+            return bool(annotated)
         return FundTemplate.objects.filter(derived_fund=obj.fund).exists()
 
     def get_trade_window_as_of(self, obj: FundVersion) -> datetime.date:
