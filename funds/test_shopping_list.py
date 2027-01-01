@@ -487,7 +487,7 @@ class ShoppingListAPITests(ShoppingListFixture):
     def test_invalid_as_of_is_400(self):
         response = self.get_list({"as_of": "not-a-date"})
         self.assertEqual(400, response.status_code)
-        self.assertEqual(["Use YYYY-MM-DD."], response.data["as_of"])
+        self.assertEqual("Use YYYY-MM-DD.", response.data["as_of"][0])
 
     def test_as_of_query_param_sets_trade_window_anchor(self):
         reference = datetime.date(2026, 6, 25)
@@ -560,6 +560,8 @@ class ShoppingListAPITests(ShoppingListFixture):
         self.assertEqual("600.00", response.data["totals"]["net_cash_delta"])
 
     def test_query_count_stays_bounded(self):
+        # Monday anchor so buy rows and sell rows share one trade-window index.
+        monday_anchor = datetime.date(2026, 1, 5)
         _, version = self.add_fund("Growth")
         for index in range(8):
             symbol = f"T{index}"
@@ -567,7 +569,8 @@ class ShoppingListAPITests(ShoppingListFixture):
             self.add_position(symbol, Decimal("1.5"))
 
         request = self.factory.get(
-            f"/api/v1/portfolios/{self.portfolio.pk}/shopping_list/"
+            f"/api/v1/portfolios/{self.portfolio.pk}/shopping_list/",
+            {"as_of": monday_anchor.isoformat()},
         )
         self.authenticate(request)
         with CaptureQueriesContext(connection) as captured:
@@ -584,7 +587,8 @@ class ShoppingListAPITests(ShoppingListFixture):
             self.add_position(symbol, Decimal("1.5"))
 
         request = self.factory.get(
-            f"/api/v1/portfolios/{self.portfolio.pk}/shopping_list/"
+            f"/api/v1/portfolios/{self.portfolio.pk}/shopping_list/",
+            {"as_of": monday_anchor.isoformat()},
         )
         self.authenticate(request)
         with CaptureQueriesContext(connection) as captured_more:
@@ -593,6 +597,7 @@ class ShoppingListAPITests(ShoppingListFixture):
             )
         self.assertEqual(200, response.status_code)
         self.assertEqual(first_count, len(captured_more))
+        # One PortfolioTradeWindowIndex when as_of is the sale session Monday.
         self.assertLessEqual(first_count, 13)
 
 

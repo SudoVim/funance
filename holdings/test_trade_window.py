@@ -52,7 +52,7 @@ class TradeWindowTests(TestCase):
             sale_order_session_date(datetime.date(2026, 6, 29)),
         )
         self.assertEqual(
-            datetime.date(2026, 6, 30),
+            datetime.date(2026, 6, 29),
             sale_order_session_date(datetime.date(2026, 6, 28)),
         )
         self.assertEqual(

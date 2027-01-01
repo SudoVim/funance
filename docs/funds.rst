@@ -303,7 +303,10 @@ Trade size:
   ``trade_window_as_of`` is the request ``as_of`` (default
   ``timezone.localdate()``) on buy rows and the Monday sale session
   derived from that anchor on sell rows, matching fund-version planned
-  sell wash hints. Pattern id ``trade-window-recent-trades``.
+  sell wash hints. At most two ``PortfolioTradeWindowIndex`` loads run
+  per request (buy and sell anchors); when ``as_of`` is already the sale
+  session Monday, sell and buy rows share one index. Pattern id
+  ``trade-window-recent-trades``.
 * Money fields in the payload are quantized to two decimal places.
   ``held_quantity`` is the quantity quantized to eight decimal
   places.
