@@ -182,6 +182,8 @@ class FundVersion(models.Model):
 
     confidence_shift_percentage = models.PositiveIntegerField(default=20)
 
+    template_shift_percentage = models.PositiveIntegerField(default=20)
+
     start_value = models.DecimalField(
         max_digits=32,
         decimal_places=8,
@@ -447,6 +449,9 @@ class FundVersionAllocation(models.Model):
     #: Total number of shares allocated to this ticker
     shares = models.PositiveIntegerField(default=0)
 
+    #: Template target allocation units (updated by template target sync only)
+    target_shares = models.PositiveIntegerField(default=0)
+
     start_value = models.DecimalField(
         max_digits=32,
         decimal_places=8,
@@ -637,6 +642,135 @@ class FundVersionAllocation(models.Model):
         if self.latest_sale is None:
             return None
         return self.latest_sale.sale_date
+
+
+class FundHoldingsSnapshot(models.Model):
+    """
+    Point-in-time external fund or ETF holdings for template sources.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    owner = models.ForeignKey["Account"](
+        "accounts.Account",
+        on_delete=models.CASCADE,
+        related_name="fund_holdings_snapshots",
+    )
+    name = models.CharField(max_length=128)
+    as_of_date = models.DateField()
+
+    holdings: QuerySet["FundHoldingsSnapshotHolding"]
+
+    @override
+    def __str__(self) -> str:
+        return f"{self.name} ({self.as_of_date})"
+
+
+class FundHoldingsSnapshotHolding(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+    snapshot = models.ForeignKey["FundHoldingsSnapshot"](
+        "FundHoldingsSnapshot",
+        on_delete=models.CASCADE,
+        related_name="holdings",
+    )
+    ticker = models.ForeignKey["Ticker"](
+        "tickers.Ticker",
+        on_delete=models.CASCADE,
+        related_name="holdings_snapshot_rows",
+    )
+    weight = models.DecimalField(max_digits=12, decimal_places=8)
+
+    class Meta:
+        unique_together = ("snapshot", "ticker")
+
+    @override
+    def __str__(self) -> str:
+        return f"{self.ticker.symbol} {self.weight}"
+
+
+class FundTemplate(models.Model):
+    """
+    Derives target allocation weights for a fund from an internal fund or
+    external holdings snapshot, with optional filters and DCA glide settings.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    owner = models.ForeignKey["Account"](
+        "accounts.Account",
+        on_delete=models.CASCADE,
+        related_name="fund_templates",
+    )
+    name = models.CharField(max_length=128)
+
+    derived_fund = models.OneToOneField(
+        "Fund",
+        on_delete=models.CASCADE,
+        related_name="template",
+    )
+
+    class SourceType(models.TextChoices):
+        INTERNAL_FUND = "internal_fund"
+        EXTERNAL_SNAPSHOT = "external_snapshot"
+
+    source_type = models.CharField(max_length=32, choices=SourceType.choices)
+
+    source_fund = models.ForeignKey(
+        "Fund",
+        on_delete=models.SET_NULL,
+        blank=True,
+        null=True,
+        related_name="templates_as_source",
+    )
+    holdings_snapshot = models.ForeignKey(
+        "FundHoldingsSnapshot",
+        on_delete=models.SET_NULL,
+        blank=True,
+        null=True,
+        related_name="templates",
+    )
+
+    class WeightBasis(models.TextChoices):
+        ALLOCATION = "allocation"
+        BROKERAGE = "brokerage"
+
+    weight_basis = models.CharField(
+        max_length=32,
+        choices=WeightBasis.choices,
+        default=WeightBasis.ALLOCATION,
+    )
+
+    class RenormalizeMode(models.TextChoices):
+        PROPORTIONAL_100 = "proportional_100"
+        CASH_SLEEVE = "cash_sleeve"
+
+    renormalize_mode = models.CharField(
+        max_length=32,
+        choices=RenormalizeMode.choices,
+        default=RenormalizeMode.PROPORTIONAL_100,
+    )
+
+    #: Percent of the fund share pool invested in template tickers when cash_sleeve.
+    target_invested_percent = models.PositiveIntegerField(default=100)
+
+    filter_rules = models.JSONField(default=dict, blank=True)
+
+    template_shift_percentage = models.PositiveIntegerField(default=20)
+
+    last_targets_synced_at = models.DateTimeField(blank=True, null=True)
+
+    auto_sync_targets = models.BooleanField(default=False)
+
+    @override
+    def __str__(self) -> str:
+        return self.name
 
 
 class ShoppingListCheck(models.Model):

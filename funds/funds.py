@@ -3,7 +3,8 @@ from decimal import Decimal
 
 from django.db.models import prefetch_related_objects
 
-from funds.models import FundVersion, FundVersionAllocation
+from funds.fund_templates import copy_template_shift_to_new_version
+from funds.models import FundTemplate, FundVersion, FundVersionAllocation
 from funds.portfolio.models import PortfolioVersion
 from holdings.models import HoldingAccountPosition
 from tickers.models import Ticker
@@ -74,11 +75,13 @@ def create_new_version(
     )
     self.save(update_fields=["end_value"])
 
+    template: FundTemplate | None = getattr(self.fund, "template", None)
     fund_version = self.fund.versions.create(
         parent=self,
         portfolio_shares=self.portfolio_shares,
         portfolio_modifier=self.portfolio_modifier,
         confidence_shift_percentage=self.confidence_shift_percentage,
+        template_shift_percentage=copy_template_shift_to_new_version(self, template),
         shares=self.shares,
         portfolio_version=portfolio_version,
         version_action=self.version_action,
@@ -95,6 +98,7 @@ def create_new_version(
                 quarterly_confidence=allocation.quarterly_confidence,
                 modifier=allocation.modifier,
                 shares=allocation.shares,
+                target_shares=allocation.target_shares,
                 start_value=allocation.end_value,
                 version_action=allocation.version_action,
                 modify_shares=allocation.modify_shares,

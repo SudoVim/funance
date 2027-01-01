@@ -6,7 +6,14 @@ from rest_framework import serializers
 from typing_extensions import override
 
 from api.fields import RelatedIdField
-from funds.models import Fund, FundVersion, FundVersionAllocation, ShoppingListCheck
+from funds.models import (
+    Fund,
+    FundHoldingsSnapshot,
+    FundTemplate,
+    FundVersion,
+    FundVersionAllocation,
+    ShoppingListCheck,
+)
 from funds.portfolio.models import (
     Portfolio,
     PortfolioMonth,
@@ -209,6 +216,7 @@ class FundVersionAllocationSerializer(serializers.ModelSerializer):
             "monthly_confidence",
             "quarterly_confidence",
             "shares",
+            "target_shares",
             "version_action",
             "modify_shares",
             "position_shares",
@@ -429,6 +437,7 @@ class FundVersionSerializer(serializers.ModelSerializer):
     suggested_portfolio_change_percent = safe_decimal()
     suggested_portfolio_change_value = safe_decimal()
     allocations = FundVersionAllocationSerializer(many=True, read_only=True)
+    has_template = serializers.SerializerMethodField()
     trade_window_as_of = serializers.SerializerMethodField()
     trade_window_days = serializers.SerializerMethodField()
 
@@ -445,6 +454,7 @@ class FundVersionSerializer(serializers.ModelSerializer):
             "portfolio_shares",
             "portfolio_modifier",
             "confidence_shift_percentage",
+            "template_shift_percentage",
             "version_action",
             "modify_shares",
             "start_value",
@@ -456,6 +466,7 @@ class FundVersionSerializer(serializers.ModelSerializer):
             "confidence_percentage",
             "previous_confidence_percentage",
             "remaining_shares",
+            "has_template",
             "suggested_portfolio_shares",
             "suggested_portfolio_change",
             "suggested_portfolio_change_percent",
@@ -480,6 +491,13 @@ class FundVersionSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+    def get_has_template(self, obj: FundVersion) -> bool:
+        try:
+            _ = obj.fund.template
+        except FundTemplate.DoesNotExist:
+            return False
+        return True
 
     def get_trade_window_as_of(self, obj: FundVersion) -> datetime.date:
         _ = obj
@@ -731,3 +749,81 @@ class PortfolioSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = fields
+
+
+class FundTemplateSerializer(serializers.ModelSerializer):
+    serializer_related_field = RelatedIdField
+
+    class Meta:
+        model = FundTemplate
+        fields = [
+            "id",
+            "name",
+            "derived_fund",
+            "source_type",
+            "source_fund",
+            "holdings_snapshot",
+            "weight_basis",
+            "renormalize_mode",
+            "target_invested_percent",
+            "filter_rules",
+            "template_shift_percentage",
+            "last_targets_synced_at",
+            "auto_sync_targets",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "last_targets_synced_at",
+            "created_at",
+            "updated_at",
+        ]
+
+    @override
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        source_type = attrs.get(
+            "source_type",
+            getattr(self.instance, "source_type", None),
+        )
+        source_fund = attrs.get(
+            "source_fund",
+            getattr(self.instance, "source_fund", None),
+        )
+        holdings_snapshot = attrs.get(
+            "holdings_snapshot",
+            getattr(self.instance, "holdings_snapshot", None),
+        )
+        if source_type == FundTemplate.SourceType.INTERNAL_FUND and source_fund is None:
+            raise serializers.ValidationError(
+                {"source_fund": "Required for internal_fund templates."}
+            )
+        if (
+            source_type == FundTemplate.SourceType.EXTERNAL_SNAPSHOT
+            and holdings_snapshot is None
+        ):
+            raise serializers.ValidationError(
+                {
+                    "holdings_snapshot": "Required for external_snapshot templates."
+                }
+            )
+        return attrs
+
+
+class FundHoldingsSnapshotSerializer(serializers.ModelSerializer):
+    serializer_related_field = RelatedIdField
+
+    class Meta:
+        model = FundHoldingsSnapshot
+        fields = [
+            "id",
+            "name",
+            "as_of_date",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "created_at",
+            "updated_at",
+        ]
