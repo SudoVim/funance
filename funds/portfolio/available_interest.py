@@ -38,6 +38,7 @@ def portfolio_interest(portfolio: Portfolio) -> dict[str, object]:
                 "id": str(fund.id),
                 "name": fund.name,
                 "available_interest": _rate(_fund_positions(fund)),
+                "tickers": _fund_ticker_rates(fund),
             }
             for fund in funds
         ],
@@ -85,6 +86,23 @@ def _fund_positions(fund: Fund) -> Iterable[HoldingAccountPosition]:
         return
     for allocation in version.allocations.all():
         yield from allocation.positions
+
+
+def _fund_ticker_rates(fund: Fund) -> list[dict[str, str | None]]:
+    version = cast(FundVersion | None, fund.active_version)
+    if version is None:
+        return []
+    rows: list[dict[str, str | None]] = []
+    for allocation in version.allocations.all():
+        symbol = allocation.ticker.symbol
+        rows.append(
+            {
+                "symbol": symbol,
+                "available_interest": _rate(allocation.positions),
+            }
+        )
+    rows.sort(key=lambda row: row["symbol"] or "")
+    return rows
 
 
 def _rate(positions: Iterable[HoldingAccountPosition]) -> str | None:
