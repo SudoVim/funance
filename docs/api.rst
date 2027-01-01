@@ -27,17 +27,35 @@ Accounts, in ``accounts/api.py``:
 Funds, from ``funds/api.py``:
 
 * ``funds`` — list, retrieve, create, update.
+* ``fund_templates`` — list, retrieve, create, update. Create and update
+  require ``derived_fund``, optional ``source_fund``, and optional
+  ``holdings_snapshot`` to belong to ``request.user``. Detail ``POST``
+  ``sync_targets`` recomputes ``target_shares`` on the derived fund's
+  active version without changing planning ``shares``.
+* ``fund_holdings_snapshots`` — list, retrieve, create (external template
+  sources; holdings rows are created in Django admin for now).
 * ``fund_versions`` — list, retrieve, update. Filter with
   ``portfolio_version``, ``fund``, or ``active``. Detail ``POST``
   actions: ``apply_portfolio_share_action``, ``apply_version_actions``,
   ``preview_version_actions``, ``allocate_from_positions``,
-  ``reset_portfolio_to_value``.
+  ``reset_portfolio_to_value``, ``sync_template_targets``,
+  ``advance_template_dca``. ``POST sync_template_targets`` refreshes
+  template ``target_shares`` only and does **not** check the portfolio
+  planning lock (committed active portfolio version), so targets can be
+  updated after commit while planning ``shares`` stay unchanged until
+  glide. ``POST advance_template_dca`` uses the same planning-lock guard
+  as other apply actions; it does not require a ``FundTemplate`` row and
+  moves planning ``shares`` toward each allocation's existing
+  ``target_shares`` (often zero when no template is linked).
   ``FundVersionSerializer`` includes ``confidence_percentage``,
   read-only ``previous_confidence_percentage`` (rolled-up fund
   conviction on the prior portfolio version in the ``parent`` chain,
   same decimal shape as ``confidence_percentage``, or ``null`` when
   there is no parent portfolio version or no matching fund row), and
-  nested allocations with ``version_action`` and ``modify_shares``.
+  nested allocations with planning ``shares``, read-only ``target_shares``
+  (template goal units when a template is linked), ``version_action`` and
+  ``modify_shares``. ``template_shift_percentage`` sets the DCA glide step
+  size; ``has_template`` is read-only.
   Each nested allocation includes read-only
   ``previous_position_confidence_percentage`` (that ticker's rolled-up
   position conviction on the parent fund version, or ``null`` when the
@@ -84,6 +102,8 @@ Funds, from ``funds/api.py``:
   ``weekly_confidence``, ``monthly_confidence``, and
   ``quarterly_confidence`` only in ``0``–``100``, and reject the
   write with 400 when ``instance.version.active`` is false.
+  ``target_shares`` is read-only on this serializer; use template sync
+  endpoints to change targets.
   ``DELETE /api/v1/fund_version_allocations/{id}/`` removes that
   allocation from an active fund version and returns 204. A closed
   fund version (``active=False``) rejects the delete with 400 and

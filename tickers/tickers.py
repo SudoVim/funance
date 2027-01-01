@@ -101,6 +101,16 @@ def refresh_daily_bars(ticker: Ticker, *, force: bool = False) -> None:
         invalidate_candle_cache(ticker)
 
 
+def sync_ticker_sector_from_info(ticker: Ticker) -> None:
+    latest = ticker.latest_info
+    if latest is None:
+        return
+    sector = getattr(latest, "sector", None) or ""
+    if sector and ticker.sector != sector:
+        ticker.sector = str(sector)[:128]
+        ticker.save(update_fields=["sector"])
+
+
 @job("low")
 def query_info(ticker: Ticker) -> None:
     """
@@ -108,8 +118,10 @@ def query_info(ticker: Ticker) -> None:
     """
     latest = ticker.info.latest()
     if latest is not None and latest.date >= datetime.date.today():
+        sync_ticker_sector_from_info(ticker)
         return
     _ = ticker.info.query()
+    sync_ticker_sector_from_info(ticker)
 
 
 @job("low")

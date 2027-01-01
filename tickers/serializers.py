@@ -8,5 +8,6 @@ class TickerSerializer(serializers.HyperlinkedModelSerializer):
         model = Ticker
         fields = [
             "symbol",
+            "sector",
         ]
-        read_only_fields = ["symbol"]
+        read_only_fields = ["symbol", "sector"]

@@ -1,7 +1,7 @@
 import datetime
 from collections.abc import Callable
 
-from django.db.models import QuerySet
+from django.db.models import Exists, OuterRef, QuerySet
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
@@ -14,8 +14,19 @@ from typing_extensions import override
 
 from api.query import filter_bool, filter_uuid
 from django_helpers.prefetch import prefetch
+from funds.fund_templates import (
+    advance_fund_template_dca,
+    sync_fund_template_targets,
+    sync_fund_template_targets_for_version,
+)
 from funds.funds import allocate_from_position, reset_portfolio_to_value
-from funds.models import Fund, FundVersion, FundVersionAllocation
+from funds.models import (
+    Fund,
+    FundHoldingsSnapshot,
+    FundTemplate,
+    FundVersion,
+    FundVersionAllocation,
+)
 from funds.portfolio.available_interest import portfolio_interest, ticker_interest
 from funds.portfolio.fund_activity import fund_activity as fund_activity_payload
 from funds.portfolio.models import (
@@ -57,7 +68,9 @@ from holdings.trade_window import (
 )
 
 from .serializers import (
+    FundHoldingsSnapshotSerializer,
     FundSerializer,
+    FundTemplateSerializer,
     FundVersionAllocationHistorySerializer,
     FundVersionAllocationSerializer,
     FundVersionSerializer,
@@ -139,8 +152,12 @@ class FundVersionViewSet(
 
     @override
     def get_queryset(self) -> QuerySet[FundVersion]:
+        template_for_fund = FundTemplate.objects.filter(
+            derived_fund_id=OuterRef("fund_id")
+        )
         queryset = (
             FundVersion.objects.filter(fund__owner=self.request.user)
+            .annotate(_has_template=Exists(template_for_fund))
             .select_related(
                 "fund",
                 "fund__portfolio",
@@ -247,6 +264,8 @@ class FundVersionViewSet(
             return _planning_locked_response()
         try:
             action(fund_version)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except (AssertionError, ZeroDivisionError) as exc:
             detail = str(exc) or "Cannot apply this action."
             return Response({"detail": detail}, status=status.HTTP_400_BAD_REQUEST)
@@ -312,6 +331,81 @@ class FundVersionViewSet(
         self, request: Request, pk: str | None = None
     ) -> Response:
         return self._apply(request, reset_portfolio_to_value)
+
+    @action(detail=True, methods=["post"])
+    def sync_template_targets(
+        self, request: Request, pk: str | None = None
+    ) -> Response:
+        fund_version = self.get_object()
+        if not fund_version.active:
+            return Response(
+                {"detail": CLOSED_FUND_VERSION_APPLY_DETAIL},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            _ = sync_fund_template_targets_for_version(fund_version)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        fund_version = self.get_queryset().get(pk=fund_version.pk)
+        context = self._fund_version_read_context(request, [fund_version])
+        return Response(self.get_serializer(fund_version, context=context).data)
+
+    @action(detail=True, methods=["post"])
+    def advance_template_dca(self, request: Request, pk: str | None = None) -> Response:
+        return self._apply(request, advance_fund_template_dca)
+
+
+class FundTemplateViewSet(
+    mixins.CreateModelMixin,
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.UpdateModelMixin,
+    viewsets.GenericViewSet,
+):
+    serializer_class = FundTemplateSerializer
+    permission_classes = [IsAuthenticated]
+
+    @override
+    def get_queryset(self) -> QuerySet[FundTemplate]:
+        return FundTemplate.objects.filter(owner=self.request.user).select_related(
+            "derived_fund",
+            "source_fund",
+            "holdings_snapshot",
+        )
+
+    @override
+    def perform_create(self, serializer: BaseSerializer) -> None:
+        serializer.save(owner=self.request.user)
+
+    @action(detail=True, methods=["post"])
+    def sync_targets(self, request: Request, pk: str | None = None) -> Response:
+        template = self.get_object()
+        try:
+            _ = sync_fund_template_targets(template)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        template.refresh_from_db()
+        return Response(self.get_serializer(template).data)
+
+
+class FundHoldingsSnapshotViewSet(
+    mixins.CreateModelMixin,
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    viewsets.GenericViewSet,
+):
+    serializer_class = FundHoldingsSnapshotSerializer
+    permission_classes = [IsAuthenticated]
+
+    @override
+    def get_queryset(self) -> QuerySet[FundHoldingsSnapshot]:
+        return FundHoldingsSnapshot.objects.filter(
+            owner=self.request.user,
+        ).order_by("-as_of_date", "name")
+
+    @override
+    def perform_create(self, serializer: BaseSerializer) -> None:
+        serializer.save(owner=self.request.user)
 
 
 def _allocation_history_request(request: Request) -> bool:
@@ -842,6 +936,12 @@ class PortfolioQuarterViewSet(
 
 def register_routes(router: BaseRouter):
     router.register(r"funds", FundViewSet, basename="fund")
+    router.register(r"fund_templates", FundTemplateViewSet, basename="fundtemplate")
+    router.register(
+        r"fund_holdings_snapshots",
+        FundHoldingsSnapshotViewSet,
+        basename="fundholdingssnapshot",
+    )
     router.register(r"fund_versions", FundVersionViewSet, basename="fundversion")
     router.register(
         r"fund_version_allocations",

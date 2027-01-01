@@ -23,6 +23,8 @@ class Ticker(models.Model):
         max_digits=32, decimal_places=8, default=Decimal("0")
     )
 
+    sector = models.CharField(max_length=128, blank=True, default="")
+
     @property
     def info(self) -> TickerInfoStore:
         """

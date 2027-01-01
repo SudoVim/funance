@@ -35,9 +35,10 @@ assertions**, not options.
   stored apart from the **planning** allocation ``shares`` on
   ``FundVersionAllocation`` that already drive ``budget_percentage``, budgets,
   and the shopping list (``funds/shopping_list.py``).
-* Proposed column: ``FundVersionAllocation.target_shares`` (integer, same pool
+* Shipped column: ``FundVersionAllocation.target_shares`` (integer, same pool
   as ``shares``). Template **sync** updates ``target_shares`` only. It does
-  **not** overwrite ``shares`` in one step.
+  **not** overwrite ``shares`` in one step. Allocation ``PATCH`` keeps
+  ``target_shares`` read-only; only sync endpoints write targets.
 * The UI and API expose both values so the owner sees **where the template
   points** versus **what the fund is budgeting toward today**.
 
@@ -280,20 +281,21 @@ Holdings and external ingestion
      - Exists
      - ``shares`` / ``version.shares`` on active version
    * - External fund/ETF holdings
-     - Missing
-     - No ingest or snapshot model
+     - Shipped (snapshot model)
+     - ``FundHoldingsSnapshot`` + admin rows; CSV upload API still out of scope
    * - Sector / GICS filter
-     - Missing in Django
-     - Assume ``TickerInfo`` or new ``Ticker`` fields
+     - Shipped
+     - ``Ticker.sector`` synced on ``query_info``; filters use Postgres sector
    * - Template target vs planning shares
-     - Missing
-     - Proposed ``target_shares`` + DCA glide
+     - Shipped
+     - ``target_shares`` + ``advance_fund_template_dca`` (API + domain)
    * - Template link derived → source
-     - Missing
-     - Proposed ``FundTemplate``
+     - Shipped
+     - ``FundTemplate`` REST CRUD + ``sync_targets``
    * - Target refresh + DCA glide jobs
-     - Missing
-     - Proposed RQ jobs + API
+     - Partial
+     - POST ``sync_targets`` / ``sync_template_targets`` / ``advance_template_dca``;
+       RQ ``auto_sync_targets`` job not shipped
 
 Fund templates: tracking another fund's weights
 -----------------------------------------------
@@ -337,7 +339,7 @@ Both implement ``def weights(self) -> dict[str, Decimal]`` returning symbol →
 raw weight in ``[0, 1]`` summing to **≤ 1** (cash/residual allowed before
 renormalization).
 
-``FundTemplate`` (proposed fields)
+``FundTemplate`` (shipped fields)
 
 * ``owner``, ``name``, ``derived_fund`` (OneToOne or FK),
   ``source_type`` + ``source_id`` (generic FK or two nullable FKs),
