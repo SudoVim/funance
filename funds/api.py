@@ -558,10 +558,7 @@ class PortfolioViewSet(
             threshold = parse_threshold(request.query_params.get("threshold"))
         except ValueError as exc:
             raise ValidationError({"threshold": str(exc)}) from None
-        try:
-            reference_as_of = parse_as_of(request.query_params.get("as_of"))
-        except ValueError as exc:
-            raise ValidationError({"as_of": str(exc)}) from None
+        reference_as_of = _parse_trade_window_as_of(request)
         return Response(
             shopping_list_payload(
                 self.get_object(),

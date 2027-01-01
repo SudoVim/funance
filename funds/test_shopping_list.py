@@ -484,6 +484,33 @@ class ShoppingListAPITests(ShoppingListFixture):
         self.assertEqual(400, response.status_code)
         self.assertIn("threshold", response.data)
 
+    def test_invalid_as_of_is_400(self):
+        response = self.get_list({"as_of": "not-a-date"})
+        self.assertEqual(400, response.status_code)
+        self.assertEqual(["Use YYYY-MM-DD."], response.data["as_of"])
+
+    def test_as_of_query_param_sets_trade_window_anchor(self):
+        reference = datetime.date(2026, 6, 25)
+        _, version = self.add_fund("Growth")
+        self.add_allocation(version, "AAPL", 70, Decimal("200"))
+        self.add_allocation(version, "MSFT", 180, Decimal("100"))
+        self.add_position("AAPL", Decimal("15.5"))
+
+        response = self.get_list(
+            {"threshold": "200", "as_of": reference.isoformat()},
+        )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(30, response.data["trade_window_days"])
+        sell = next(item for item in response.data["items"] if item["side"] == "SELL")
+        buy = next(item for item in response.data["items"] if item["side"] == "BUY")
+        self.assertEqual(
+            sale_order_session_date(reference).isoformat(),
+            sell["trade_window_as_of"],
+        )
+        self.assertEqual(reference.isoformat(), buy["trade_window_as_of"])
+        self.assertIn("last_buy_on", sell)
+        self.assertIn("last_sell_on", sell)
+
     def test_default_threshold_and_custom_query_param(self):
         _, version = self.add_fund("Growth")
         self.add_allocation(version, "AAPL", 10, Decimal("50"))
@@ -512,10 +539,14 @@ class ShoppingListAPITests(ShoppingListFixture):
         self.assertEqual(
             str(self.portfolio_version.pk), response.data["portfolio_version_id"]
         )
+        self.assertEqual(30, response.data["trade_window_days"])
         self.assertEqual(
             ["SELL", "BUY"], [item["side"] for item in response.data["items"]]
         )
         sell = response.data["items"][0]
+        self.assertIn("trade_window_as_of", sell)
+        self.assertIn("last_buy_on", sell)
+        self.assertIn("last_sell_on", sell)
         self.assertEqual("AAPL", sell["ticker"])
         self.assertEqual(12, sell["shares"])
         self.assertEqual("2400.00", sell["estimated_amount"])
