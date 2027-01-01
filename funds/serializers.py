@@ -2,11 +2,15 @@ import datetime
 import decimal
 from typing import Any, cast
 
+from django.db import transaction
 from rest_framework import serializers
 from typing_extensions import override
 
 from api.fields import RelatedIdField
-from funds.holdings_snapshot_import import replace_snapshot_holdings
+from funds.holdings_snapshot_import import (
+    normalize_snapshot_symbol,
+    replace_snapshot_holdings,
+)
 from funds.models import (
     Fund,
     FundHoldingsSnapshot,
@@ -851,6 +855,12 @@ class FundHoldingsSnapshotHoldingWriteSerializer(serializers.Serializer):
     symbol = serializers.CharField()
     weight = serializers.DecimalField(max_digits=12, decimal_places=8)
 
+    def validate_symbol(self, value: str) -> str:
+        try:
+            return normalize_snapshot_symbol(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
+
     def validate_weight(self, value: decimal.Decimal) -> decimal.Decimal:
         if value <= 0:
             raise serializers.ValidationError("Weight must be greater than zero.")
@@ -889,11 +899,15 @@ class FundHoldingsSnapshotSerializer(serializers.ModelSerializer):
         ]
 
     @override
+    @transaction.atomic
     def create(self, validated_data: dict[str, Any]) -> FundHoldingsSnapshot:
         holdings_data = validated_data.pop("holdings", None)
         snapshot = super().create(validated_data)
         if holdings_data:
-            _ = replace_snapshot_holdings(snapshot, holdings_data)
+            try:
+                _ = replace_snapshot_holdings(snapshot, holdings_data)
+            except ValueError as exc:
+                raise serializers.ValidationError({"holdings": str(exc)}) from exc
         return snapshot
 
 

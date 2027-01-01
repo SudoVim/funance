@@ -11,12 +11,13 @@ from funds.api import FundHoldingsSnapshotViewSet, FundTemplateViewSet
 from funds.models import (
     Fund,
     FundHoldingsSnapshot,
+    FundHoldingsSnapshotHolding,
     FundTemplate,
     FundVersion,
     FundVersionAllocation,
 )
 from funds.portfolio.models import Portfolio, PortfolioVersion
-from tickers.models import Ticker
+from tickers.models import TICKER_LENGTH, Ticker
 
 
 class FundHoldingsSnapshotAPITests(TestCase):
@@ -134,6 +135,105 @@ class FundHoldingsSnapshotAPITests(TestCase):
         )
         self.assertEqual(200, response.status_code)
         self.assertEqual(2, len(response.data["holdings_rows"]))
+
+    def test_import_holdings_replaces_existing_rows(self):
+        snapshot = FundHoldingsSnapshot.objects.create(
+            owner=self.account,
+            name="Replace me",
+            as_of_date=datetime.date(2026, 5, 1),
+        )
+        old_ticker = Ticker.objects.create(symbol="OLD", current_price=Decimal("1"))
+        FundHoldingsSnapshotHolding.objects.create(
+            snapshot=snapshot,
+            ticker=old_ticker,
+            weight=Decimal("1"),
+        )
+        request = self.factory.post(
+            f"/api/v1/fund_holdings_snapshots/{snapshot.pk}/import_holdings",
+            {"holdings": [{"symbol": "NEW1", "weight": "1"}]},
+            format="json",
+        )
+        self.authenticate(request)
+        response = FundHoldingsSnapshotViewSet.as_view({"post": "import_holdings"})(
+            request, pk=str(snapshot.pk)
+        )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(1, len(response.data["holdings_rows"]))
+        self.assertEqual("NEW1", response.data["holdings_rows"][0]["symbol"])
+        self.assertFalse(
+            FundHoldingsSnapshotHolding.objects.filter(
+                snapshot=snapshot,
+                ticker__symbol="OLD",
+            ).exists()
+        )
+
+    def test_cannot_retrieve_another_users_snapshot(self):
+        other_snapshot = FundHoldingsSnapshot.objects.create(
+            owner=self.other,
+            name="Hidden",
+            as_of_date=datetime.date(2026, 1, 1),
+        )
+        request = self.factory.get(
+            f"/api/v1/fund_holdings_snapshots/{other_snapshot.pk}",
+        )
+        self.authenticate(request)
+        response = FundHoldingsSnapshotViewSet.as_view({"get": "retrieve"})(
+            request, pk=str(other_snapshot.pk)
+        )
+        self.assertEqual(404, response.status_code)
+
+    def test_list_excludes_another_users_snapshots(self):
+        FundHoldingsSnapshot.objects.create(
+            owner=self.account,
+            name="Mine",
+            as_of_date=datetime.date(2026, 1, 2),
+        )
+        FundHoldingsSnapshot.objects.create(
+            owner=self.other,
+            name="Theirs",
+            as_of_date=datetime.date(2026, 1, 3),
+        )
+        request = self.factory.get("/api/v1/fund_holdings_snapshots/")
+        self.authenticate(request)
+        response = FundHoldingsSnapshotViewSet.as_view({"get": "list"})(request)
+        self.assertEqual(200, response.status_code)
+        names = {row["name"] for row in response.data["results"]}
+        self.assertEqual({"Mine"}, names)
+
+    def test_create_rejects_overlong_symbol_and_leaves_no_snapshot(self):
+        too_long = "A" * (TICKER_LENGTH + 1)
+        before = FundHoldingsSnapshot.objects.count()
+        request = self.factory.post(
+            "/api/v1/fund_holdings_snapshots/",
+            {
+                "name": "Bad symbol",
+                "as_of_date": "2026-06-01",
+                "holdings": [{"symbol": too_long, "weight": "1"}],
+            },
+            format="json",
+        )
+        self.authenticate(request)
+        response = FundHoldingsSnapshotViewSet.as_view({"post": "create"})(request)
+        self.assertEqual(400, response.status_code)
+        self.assertEqual(before, FundHoldingsSnapshot.objects.count())
+
+    def test_import_rejects_overlong_symbol(self):
+        snapshot = FundHoldingsSnapshot.objects.create(
+            owner=self.account,
+            name="Import bad",
+            as_of_date=datetime.date(2026, 7, 1),
+        )
+        too_long = "B" * (TICKER_LENGTH + 1)
+        request = self.factory.post(
+            f"/api/v1/fund_holdings_snapshots/{snapshot.pk}/import_holdings",
+            {"holdings": [{"symbol": too_long, "weight": "1"}]},
+            format="json",
+        )
+        self.authenticate(request)
+        response = FundHoldingsSnapshotViewSet.as_view({"post": "import_holdings"})(
+            request, pk=str(snapshot.pk)
+        )
+        self.assertEqual(400, response.status_code)
 
     def test_cannot_import_another_users_snapshot(self):
         other_snapshot = FundHoldingsSnapshot.objects.create(

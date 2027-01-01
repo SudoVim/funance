@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import csv
 import io
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 from typing import TypedDict
 
@@ -118,9 +118,3 @@ def replace_snapshot_holdings(
             )
         )
     return list(FundHoldingsSnapshotHolding.objects.bulk_create(created))
-
-
-def holdings_rows_from_json_payload(
-    holdings: Iterable[Mapping[str, object]],
-) -> list[HoldingsImportRow]:
-    return aggregate_holdings_rows(list(holdings))

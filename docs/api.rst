@@ -41,7 +41,10 @@ Funds, from ``funds/api.py``:
   be greater than zero. Detail ``POST`` ``import_holdings`` replaces all rows on
   that snapshot. Send JSON ``{"holdings": [...]}`` or multipart form field
   ``file`` with a UTF-8 CSV whose header includes ``symbol`` and ``weight``
-  columns. Snapshots and their holdings are limited to ``request.user``.
+  columns. When both ``file`` and JSON ``holdings`` are present, the CSV file
+  is used and JSON holdings are ignored. Invalid symbols or weights return 400;
+  nested create rolls back the snapshot if holdings cannot be written.
+  Snapshots and their holdings are limited to ``request.user``.
 * ``fund_versions`` — list, retrieve, update. Filter with
   ``portfolio_version``, ``fund``, or ``active``. Detail ``POST``
   actions: ``apply_portfolio_share_action``, ``apply_version_actions``,
