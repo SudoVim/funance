@@ -18,6 +18,12 @@ from django.utils import timezone
 from funds.models import Fund, FundVersion, ShoppingListCheck
 from funds.portfolio.models import Portfolio, PortfolioVersion
 from holdings.models import HoldingAccountPosition
+from holdings.trade_window import (
+    TRADE_WINDOW_DAYS,
+    PortfolioTradeWindowIndex,
+    parse_as_of,
+    sale_order_session_date,
+)
 from tickers.models import Ticker
 
 DEFAULT_THRESHOLD = Decimal("200")
@@ -50,6 +56,9 @@ class ShoppingListItem(TypedDict):
     close_out: bool
     checked: bool
     funds: list[ShoppingListFund]
+    trade_window_as_of: str
+    last_buy_on: str | None
+    last_sell_on: str | None
 
 
 class SkippedTicker(TypedDict):
@@ -67,6 +76,7 @@ class ShoppingListPayload(TypedDict):
     portfolio_id: str
     portfolio_version_id: str | None
     threshold: str
+    trade_window_days: int
     items: list[ShoppingListItem]
     skipped_no_price: list[SkippedTicker]
     totals: ShoppingListTotals
@@ -112,11 +122,15 @@ def parse_threshold(raw: str | None) -> Decimal:
 def shopping_list(
     portfolio: Portfolio,
     threshold: Decimal = DEFAULT_THRESHOLD,
+    *,
+    reference_as_of: datetime.date | None = None,
 ) -> ShoppingListPayload:
     loaded = _load_portfolio(portfolio)
     version_id = (
         str(loaded.active_version.pk) if loaded.active_version is not None else None
     )
+    buy_as_of = reference_as_of if reference_as_of is not None else parse_as_of(None)
+    sell_as_of = sale_order_session_date(buy_as_of)
     empty = _empty_payload(loaded, version_id, threshold)
     if loaded.active_version is None:
         return empty
@@ -131,6 +145,17 @@ def shopping_list(
     skipped: list[SkippedTicker] = []
     sell_amount = Decimal("0")
     buy_amount = Decimal("0")
+
+    trade_indexes: dict[str, PortfolioTradeWindowIndex] = {}
+
+    def trade_index(as_of: datetime.date) -> PortfolioTradeWindowIndex:
+        key = as_of.isoformat()
+        cached = trade_indexes.get(key)
+        if cached is not None:
+            return cached
+        index = PortfolioTradeWindowIndex(loaded.pk, as_of, TRADE_WINDOW_DAYS)
+        trade_indexes[key] = index
+        return index
 
     for symbol in sorted(nets):
         net = nets[symbol]
@@ -158,6 +183,8 @@ def shopping_list(
             sell_amount += estimated_amount
         else:
             buy_amount += estimated_amount
+        row_as_of = sell_as_of if side == "SELL" else buy_as_of
+        recent = trade_index(row_as_of).recent_trades_for_symbol(symbol)
         items.append(
             {
                 "ticker": symbol,
@@ -179,6 +206,17 @@ def shopping_list(
                     }
                     for row in sorted(net.funds, key=lambda row: row.fund_name)
                 ],
+                "trade_window_as_of": row_as_of.isoformat(),
+                "last_buy_on": (
+                    recent.last_buy_on.isoformat()
+                    if recent.last_buy_on is not None
+                    else None
+                ),
+                "last_sell_on": (
+                    recent.last_sell_on.isoformat()
+                    if recent.last_sell_on is not None
+                    else None
+                ),
             }
         )
 
@@ -188,6 +226,7 @@ def shopping_list(
         "portfolio_id": str(loaded.id),
         "portfolio_version_id": version_id,
         "threshold": _money(threshold),
+        "trade_window_days": TRADE_WINDOW_DAYS,
         "items": items,
         "skipped_no_price": skipped,
         "totals": {
@@ -219,6 +258,7 @@ def _empty_payload(
         "portfolio_id": str(portfolio.id),
         "portfolio_version_id": version_id,
         "threshold": _money(threshold),
+        "trade_window_days": TRADE_WINDOW_DAYS,
         "items": [],
         "skipped_no_price": [],
         "totals": {

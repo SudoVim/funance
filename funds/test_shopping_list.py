@@ -14,8 +14,17 @@ from funds.models import Fund, FundVersion, FundVersionAllocation, ShoppingListC
 from funds.portfolio.models import Portfolio, PortfolioVersion
 from funds.portfolio.portfolio import create_new_versions
 from funds.shopping_list import parse_threshold, save_shopping_list_check, shopping_list
-from holdings.models import HoldingAccount, HoldingAccountPosition
+from holdings.models import (
+    HoldingAccount,
+    HoldingAccountAction,
+    HoldingAccountPosition,
+)
+from holdings.trade_window import sale_order_session_date
 from tickers.models import Ticker
+
+# Measured shopping-list GET query budgets (portfolio prefetch + trade window).
+_SHOPPING_LIST_QUERY_CEILING_ONE_INDEX = 16
+_SHOPPING_LIST_QUERY_CEILING_TWO_INDEXES = 21
 
 
 class ShoppingListFixture(TestCase):
@@ -231,6 +240,35 @@ class ShoppingListCalculationTests(ShoppingListFixture):
         self.assertEqual([], payload["skipped_no_price"])
         self.assertNotIn(str(unlinked.pk), [row["fund_id"] for row in item["funds"]])
         self.assertNotIn(str(stale.pk), [row["fund_id"] for row in item["funds"]])
+
+    def test_trade_window_fields_use_side_specific_as_of(self):
+        reference = datetime.date(2026, 6, 25)
+        _, version = self.add_fund("Growth")
+        self.add_allocation(version, "AAPL", 70, Decimal("200"))
+        self.add_allocation(version, "MSFT", 180, Decimal("100"))
+        self.add_position("AAPL", Decimal("15.5"))
+        position = self.add_position("MSFT", Decimal("0"))
+        buy_day = reference - datetime.timedelta(days=5)
+        HoldingAccountAction.objects.create(
+            position=position,
+            purchased_on=buy_day,
+            action=HoldingAccountAction.Action.BUY,
+            quantity=Decimal("1"),
+            price=Decimal("100"),
+            remaining_quantity=Decimal("1"),
+        )
+
+        payload = shopping_list(self.portfolio, reference_as_of=reference)
+        sell = next(item for item in payload["items"] if item["side"] == "SELL")
+        buy = next(item for item in payload["items"] if item["side"] == "BUY")
+        self.assertEqual(30, payload["trade_window_days"])
+        self.assertEqual(
+            sale_order_session_date(reference).isoformat(),
+            sell["trade_window_as_of"],
+        )
+        self.assertEqual(reference.isoformat(), buy["trade_window_as_of"])
+        self.assertIsNone(sell["last_buy_on"])
+        self.assertEqual(buy_day.isoformat(), buy["last_buy_on"])
 
     def test_sells_come_before_buys_and_sort_by_amount_then_ticker(self):
         _, version = self.add_fund("Growth")
@@ -450,6 +488,33 @@ class ShoppingListAPITests(ShoppingListFixture):
         self.assertEqual(400, response.status_code)
         self.assertIn("threshold", response.data)
 
+    def test_invalid_as_of_is_400(self):
+        response = self.get_list({"as_of": "not-a-date"})
+        self.assertEqual(400, response.status_code)
+        self.assertEqual("Use YYYY-MM-DD.", str(response.data["as_of"]))
+
+    def test_as_of_query_param_sets_trade_window_anchor(self):
+        reference = datetime.date(2026, 6, 25)
+        _, version = self.add_fund("Growth")
+        self.add_allocation(version, "AAPL", 70, Decimal("200"))
+        self.add_allocation(version, "MSFT", 180, Decimal("100"))
+        self.add_position("AAPL", Decimal("15.5"))
+
+        response = self.get_list(
+            {"threshold": "200", "as_of": reference.isoformat()},
+        )
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(30, response.data["trade_window_days"])
+        sell = next(item for item in response.data["items"] if item["side"] == "SELL")
+        buy = next(item for item in response.data["items"] if item["side"] == "BUY")
+        self.assertEqual(
+            sale_order_session_date(reference).isoformat(),
+            sell["trade_window_as_of"],
+        )
+        self.assertEqual(reference.isoformat(), buy["trade_window_as_of"])
+        self.assertIn("last_buy_on", sell)
+        self.assertIn("last_sell_on", sell)
+
     def test_default_threshold_and_custom_query_param(self):
         _, version = self.add_fund("Growth")
         self.add_allocation(version, "AAPL", 10, Decimal("50"))
@@ -478,10 +543,14 @@ class ShoppingListAPITests(ShoppingListFixture):
         self.assertEqual(
             str(self.portfolio_version.pk), response.data["portfolio_version_id"]
         )
+        self.assertEqual(30, response.data["trade_window_days"])
         self.assertEqual(
             ["SELL", "BUY"], [item["side"] for item in response.data["items"]]
         )
         sell = response.data["items"][0]
+        self.assertIn("trade_window_as_of", sell)
+        self.assertIn("last_buy_on", sell)
+        self.assertIn("last_sell_on", sell)
         self.assertEqual("AAPL", sell["ticker"])
         self.assertEqual(12, sell["shares"])
         self.assertEqual("2400.00", sell["estimated_amount"])
@@ -494,15 +563,10 @@ class ShoppingListAPITests(ShoppingListFixture):
         self.assertEqual("1800.00", response.data["totals"]["buy_amount"])
         self.assertEqual("600.00", response.data["totals"]["net_cash_delta"])
 
-    def test_query_count_stays_bounded(self):
-        _, version = self.add_fund("Growth")
-        for index in range(8):
-            symbol = f"T{index}"
-            self.add_allocation(version, symbol, 50, Decimal("25"))
-            self.add_position(symbol, Decimal("1.5"))
-
+    def _shopping_list_query_count(self, as_of: datetime.date) -> int:
         request = self.factory.get(
-            f"/api/v1/portfolios/{self.portfolio.pk}/shopping_list/"
+            f"/api/v1/portfolios/{self.portfolio.pk}/shopping_list/",
+            {"as_of": as_of.isoformat()},
         )
         self.authenticate(request)
         with CaptureQueriesContext(connection) as captured:
@@ -511,24 +575,45 @@ class ShoppingListAPITests(ShoppingListFixture):
             )
         self.assertEqual(200, response.status_code)
         self.assertGreaterEqual(len(response.data["items"]), 1)
-        first_count = len(captured)
+        return len(captured)
 
-        for index in range(8, 16):
+    def _seed_many_buy_tickers(
+        self, version: FundVersion, start: int, stop: int
+    ) -> None:
+        for index in range(start, stop):
             symbol = f"T{index}"
             self.add_allocation(version, symbol, 50, Decimal("25"))
             self.add_position(symbol, Decimal("1.5"))
 
-        request = self.factory.get(
-            f"/api/v1/portfolios/{self.portfolio.pk}/shopping_list/"
-        )
-        self.authenticate(request)
-        with CaptureQueriesContext(connection) as captured_more:
-            response = PortfolioViewSet.as_view({"get": "shopping_list"})(
-                request, pk=self.portfolio.pk
-            )
-        self.assertEqual(200, response.status_code)
-        self.assertEqual(first_count, len(captured_more))
-        self.assertLessEqual(first_count, 13)
+    def test_query_count_stays_bounded_with_one_trade_window_index(self):
+        # Sale-session Monday: buy and sell rows share one PortfolioTradeWindowIndex.
+        monday_anchor = datetime.date(2026, 1, 5)
+        _, version = self.add_fund("Growth")
+        self._seed_many_buy_tickers(version, 0, 8)
+        first_count = self._shopping_list_query_count(monday_anchor)
+        self._seed_many_buy_tickers(version, 8, 16)
+        second_count = self._shopping_list_query_count(monday_anchor)
+        self.assertEqual(first_count, second_count)
+        self.assertLessEqual(first_count, _SHOPPING_LIST_QUERY_CEILING_ONE_INDEX)
+
+    def test_query_count_stays_bounded_with_two_trade_window_indexes(self):
+        # Non-Monday as_of: sell rows anchor on the sale session, buys on as_of.
+        buy_anchor = datetime.date(2026, 1, 1)
+        sell_anchor = sale_order_session_date(buy_anchor)
+        self.assertNotEqual(buy_anchor, sell_anchor)
+        _, version = self.add_fund("Growth")
+        self.add_allocation(version, "AAPL", 70, Decimal("200"))
+        self.add_position("AAPL", Decimal("15.5"))
+        self._seed_many_buy_tickers(version, 0, 7)
+        sides = {item["side"] for item in shopping_list(self.portfolio)["items"]}
+        self.assertIn("SELL", sides)
+        self.assertIn("BUY", sides)
+
+        first_count = self._shopping_list_query_count(buy_anchor)
+        self._seed_many_buy_tickers(version, 7, 15)
+        second_count = self._shopping_list_query_count(buy_anchor)
+        self.assertEqual(first_count, second_count)
+        self.assertLessEqual(first_count, _SHOPPING_LIST_QUERY_CEILING_TWO_INDEXES)
 
 
 class ShoppingListCheckTests(ShoppingListFixture):

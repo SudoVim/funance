@@ -18,6 +18,7 @@ from holdings.positions.position_set import PositionSet
 from holdings.trade_window import (
     TRADE_WINDOW_DAYS,
     PortfolioTradeWindowIndex,
+    sale_order_session_date,
     window_bounds,
 )
 from tickers.models import Ticker
@@ -43,6 +44,20 @@ class TradeWindowTests(TestCase):
             ticker_symbol=symbol,
             quantity=Decimal("10"),
             cost_basis=Decimal("100"),
+        )
+
+    def test_sale_order_session_date_matches_monday_ordering(self) -> None:
+        self.assertEqual(
+            datetime.date(2026, 6, 29),
+            sale_order_session_date(datetime.date(2026, 6, 29)),
+        )
+        self.assertEqual(
+            datetime.date(2026, 6, 29),
+            sale_order_session_date(datetime.date(2026, 6, 28)),
+        )
+        self.assertEqual(
+            datetime.date(2026, 7, 6),
+            sale_order_session_date(datetime.date(2026, 7, 1)),
         )
 
     def test_window_includes_day_thirty_excludes_day_thirty_one(self) -> None:

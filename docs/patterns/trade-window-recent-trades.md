@@ -7,6 +7,7 @@ areas:
   - holdings/trade_window.py
   - funds/api.py
   - funds/serializers.py
+  - funds/shopping_list.py
   - funds/portfolio/recent_activity.py
   - docs/api.rst
   - docs/holdings.rst
@@ -54,5 +55,7 @@ Assumptions:
 
 `holdings/trade_window.py`. `FundVersionSerializer` / `FundVersionAllocationSerializer`.
 `FundVersionViewSet` and `FundVersionAllocationViewSet` list and retrieve; apply POSTs
-on `FundVersionViewSet`. `PortfolioViewSet.recent_activity` and
+on `FundVersionViewSet`. `GET /api/v1/portfolios/{id}/shopping_list/` in
+`funds/shopping_list.py` (sell rows anchor on the Monday sale session; buy rows
+use request `as_of`). `PortfolioViewSet.recent_activity` and
 `funds/portfolio/recent_activity.py`.

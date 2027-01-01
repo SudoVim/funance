@@ -63,6 +63,24 @@ def default_trade_window_as_of() -> datetime.date:
     return timezone.localdate()
 
 
+def sale_order_session_date(
+    reference: datetime.date | None = None,
+) -> datetime.date:
+    """
+    Monday calendar date for the next brokerage sale order session.
+
+    Matches the Funance UI ``saleOrderSessionCalendarDay``: on Monday that
+    session is today; on Sunday it is the next day; otherwise the next Monday.
+    """
+    day = reference if reference is not None else default_trade_window_as_of()
+    weekday = day.weekday()
+    if weekday == 0:
+        return day
+    if weekday == 6:
+        return day + datetime.timedelta(days=1)
+    return day + datetime.timedelta(days=7 - weekday)
+
+
 def parse_as_of(raw: str | None) -> datetime.date:
     """
     Parse an ``as_of`` query string as ``YYYY-MM-DD``.

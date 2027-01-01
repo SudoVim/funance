@@ -141,13 +141,20 @@ Funds, from ``funds/api.py``:
   ``GET /api/v1/portfolios/{id}/shopping_list/`` is the
   brokerage shopping list from ``funds/shopping_list.py``. Optional
   query ``threshold`` is a non-negative decimal, default ``200``.
-  Invalid or negative ``threshold`` is 400. Another owner's
-  portfolio is 404. The shopping list payload has ``portfolio_id``,
-  ``portfolio_version_id``, ``threshold``, ``items``,
-  ``skipped_no_price``, and ``totals``. Each item has ``ticker``,
-  ``side``, ``shares``, ``estimated_amount``, ``current_price``,
-  ``held_quantity``, ``target_budget``, ``current_value``,
-  ``budget_delta``, ``close_out``, ``checked``, and ``funds``.
+  Invalid or negative ``threshold`` is 400. Optional ``as_of``
+  (``YYYY-MM-DD``) anchors the buy-side trade window; when omitted it
+  defaults to ``timezone.localdate()``. Sell rows use the Monday sale
+  session derived from that anchor (same rule as fund-version planned
+  sells). Invalid ``as_of`` is 400. Another owner's portfolio is 404.
+  The shopping list payload has ``portfolio_id``,
+  ``portfolio_version_id``, ``threshold``, ``trade_window_days`` (30),
+  ``items``, ``skipped_no_price``, and ``totals``. Each item has
+  ``ticker``, ``side``, ``shares``, ``estimated_amount``,
+  ``current_price``, ``held_quantity``, ``target_budget``,
+  ``current_value``, ``budget_delta``, ``close_out``, ``checked``,
+  ``funds``, ``trade_window_as_of``, ``last_buy_on``, and
+  ``last_sell_on`` (recent-trade dates match
+  ``holdings/trade_window.py`` for that row's anchor).
   ``PUT /api/v1/portfolios/{id}/shopping_list/checks/`` saves one
   check. Purpose and assumptions are on :doc:`funds`.
 * ``portfolio_versions``, ``portfolio_weeks``, ``portfolio_months``,
