@@ -96,13 +96,25 @@ class AvailableInterestTests(TestCase):
         assert isinstance(fund_row, dict)
         tickers = fund_row["tickers"]
         assert isinstance(tickers, list)
-        aapl_batched = next(row for row in tickers if row["symbol"] == "AAPL")
-        single = ticker_interest(self.portfolio, str(self.fund.pk), "AAPL")
-        self.assertIsNotNone(single)
-        self.assertEqual(
-            aapl_batched["available_interest"],
-            single["available_interest"],
+        for symbol in ("AAPL", "MSFT"):
+            batched = next(row for row in tickers if row["symbol"] == symbol)
+            single = ticker_interest(self.portfolio, str(self.fund.pk), symbol)
+            self.assertIsNotNone(single)
+            self.assertEqual(
+                batched["available_interest"],
+                single["available_interest"],
+            )
+
+    def test_fund_without_active_version_returns_empty_tickers(self) -> None:
+        idle = Fund.objects.create(
+            owner=self.account,
+            portfolio=self.portfolio,
+            name="Idle",
         )
+        payload = portfolio_interest(self.portfolio)
+        funds_by_id = {str(row["id"]): row for row in payload["funds"]}
+        idle_row = funds_by_id[str(idle.pk)]
+        self.assertEqual([], idle_row["tickers"])
 
     def test_api_available_interest_returns_ticker_breakdown(self) -> None:
         request = self.factory.get(
@@ -116,3 +128,8 @@ class AvailableInterestTests(TestCase):
         fund_row = response.data["funds"][0]
         self.assertIn("tickers", fund_row)
         self.assertEqual(2, len(fund_row["tickers"]))
+        symbols = [row["symbol"] for row in fund_row["tickers"]]
+        self.assertEqual(["AAPL", "MSFT"], symbols)
+        by_symbol = {row["symbol"]: row["available_interest"] for row in fund_row["tickers"]}
+        self.assertIsNotNone(by_symbol["AAPL"])
+        self.assertIsNone(by_symbol["MSFT"])
