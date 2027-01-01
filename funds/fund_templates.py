@@ -4,10 +4,9 @@ Fund template weight computation, target sync, and DCA glide toward targets.
 
 from __future__ import annotations
 
-import datetime
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol, cast
 
 from django.db import transaction
 from django.db.models import prefetch_related_objects
@@ -22,9 +21,6 @@ from funds.models import (
 )
 from tickers.models import Ticker
 
-if TYPE_CHECKING:
-    pass
-
 
 class TemplateWeightsSource(Protocol):
     def raw_weights(self) -> dict[str, Decimal]: ...
@@ -36,14 +32,17 @@ class InternalFundSource:
         self.weight_basis = weight_basis
 
     def raw_weights(self) -> dict[str, Decimal]:
-        version = self.fund.active_version
-        if version is None:
+        active_version = self.fund.active_version
+        if active_version is None:
             raise ValueError("Source fund has no active version.")
+        version: FundVersion = active_version
         prefetch_related_objects(
             [version],
             *FundVersion.Prefetch.PositionValue,
         )
-        allocations = list(version.allocations.select_related("ticker").all())
+        allocations: list[FundVersionAllocation] = list(
+            version.allocations.select_related("ticker").all()
+        )
         if not allocations:
             raise ValueError("Source fund active version has no allocations.")
 
@@ -87,6 +86,14 @@ class ExternalHoldingsSource:
         return {row.ticker.symbol: row.weight / total for row in rows}
 
 
+def _as_str_set(value: object) -> set[str]:
+    if not value:
+        return set()
+    if isinstance(value, (list, tuple)):
+        return {str(item) for item in cast(Sequence[object], value)}
+    return {str(value)}
+
+
 def _parse_filter_decimal(value: object) -> Decimal | None:
     if value is None:
         return None
@@ -105,7 +112,7 @@ def apply_filter_rules(
 
     sectors = rules.get("sectors")
     if sectors:
-        sector_set = {str(s) for s in sectors}  # pyright: ignore[reportGeneralTypeIssues]
+        sector_set = _as_str_set(sectors)
         filtered = {
             symbol: w
             for symbol, w in filtered.items()
@@ -136,14 +143,14 @@ def apply_filter_rules(
 
     exclude = rules.get("exclude_symbols")
     if exclude:
-        exclude_set = {str(s) for s in exclude}  # pyright: ignore[reportGeneralTypeIssues]
+        exclude_set = _as_str_set(exclude)
         filtered = {
             symbol: w for symbol, w in filtered.items() if symbol not in exclude_set
         }
 
     include = rules.get("include_symbols")
     if include:
-        include_set = {str(s) for s in include}  # pyright: ignore[reportGeneralTypeIssues]
+        include_set = _as_str_set(include)
         filtered = {
             symbol: w for symbol, w in filtered.items() if symbol in include_set
         }
@@ -201,7 +208,8 @@ def compute_template_target_shares(
     source = _template_source(template)
     raw = source.raw_weights()
     sectors = _sectors_for_symbols(list(raw.keys()))
-    normalized = apply_filter_rules(raw, template.filter_rules, sectors)
+    rules = cast(Mapping[str, object], template.filter_rules or {})
+    normalized = apply_filter_rules(raw, rules, sectors)
     budget = _target_budget(version, template)
     return distribute_integer_shares(normalized, budget)
 
@@ -226,18 +234,21 @@ def _template_source(template: FundTemplate) -> TemplateWeightsSource:
 @transaction.atomic
 def sync_fund_template_targets(template: FundTemplate) -> FundVersion:
     fund = template.derived_fund
-    version = fund.active_version
-    if version is None:
+    active_version = fund.active_version
+    if active_version is None:
         raise ValueError("Derived fund has no active version.")
+    version: FundVersion = active_version
     if not version.active:
         raise ValueError("Template target sync only updates the active fund version.")
 
     target_by_symbol = compute_template_target_shares(template, version)
     template_symbols = set(target_by_symbol.keys())
 
-    existing = {
-        allocation.ticker.symbol: allocation
-        for allocation in version.allocations.select_related("ticker").all()
+    allocation_rows: list[FundVersionAllocation] = list(
+        version.allocations.select_related("ticker").all()
+    )
+    existing: dict[str, FundVersionAllocation] = {
+        allocation.ticker.symbol: allocation for allocation in allocation_rows
     }
 
     to_update: list[FundVersionAllocation] = []
@@ -334,7 +345,7 @@ def advance_fund_template_dca(fund_version: FundVersion) -> None:
     if not fund_version.active:
         raise ValueError("DCA glide only updates the active fund version.")
 
-    allocations = list(fund_version.allocations.all())
+    allocations: list[FundVersionAllocation] = list(fund_version.allocations.all())
     shift = fund_version.template_shift_percentage
     proposed = {
         allocation: _proposed_glide_shares(allocation, shift)
@@ -342,7 +353,7 @@ def advance_fund_template_dca(fund_version: FundVersion) -> None:
     }
     _trim_excess_proposed(proposed, fund_version.shares)
 
-    to_update = []
+    to_update: list[FundVersionAllocation] = []
     for allocation, shares in proposed.items():
         if allocation.shares != shares:
             allocation.shares = shares
@@ -353,7 +364,7 @@ def advance_fund_template_dca(fund_version: FundVersion) -> None:
 
 
 def sync_fund_template_targets_for_version(fund_version: FundVersion) -> FundVersion:
-    template = getattr(fund_version.fund, "template", None)
+    template = FundTemplate.objects.filter(derived_fund=fund_version.fund).first()
     if template is None:
         raise ValueError("Fund has no template.")
     active = fund_version.fund.active_version

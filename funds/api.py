@@ -339,7 +339,7 @@ class FundVersionViewSet(
                 status=status.HTTP_400_BAD_REQUEST,
             )
         try:
-            sync_fund_template_targets_for_version(fund_version)
+            _ = sync_fund_template_targets_for_version(fund_version)
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         fund_version = self.get_queryset().get(pk=fund_version.pk)

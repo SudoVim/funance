@@ -710,7 +710,7 @@ class FundTemplate(models.Model):
     )
     name = models.CharField(max_length=128)
 
-    derived_fund = models.OneToOneField(
+    derived_fund: models.OneToOneField["Fund"] = models.OneToOneField(
         "Fund",
         on_delete=models.CASCADE,
         related_name="template",
@@ -760,7 +760,9 @@ class FundTemplate(models.Model):
     #: Percent of the fund share pool invested in template tickers when cash_sleeve.
     target_invested_percent = models.PositiveIntegerField(default=100)
 
-    filter_rules = models.JSONField(default=dict, blank=True)
+    filter_rules: models.JSONField[dict[str, object]] = models.JSONField(
+        default=dict, blank=True
+    )
 
     template_shift_percentage = models.PositiveIntegerField(default=20)
 
