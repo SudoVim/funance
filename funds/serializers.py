@@ -803,9 +803,7 @@ class FundTemplateSerializer(serializers.ModelSerializer):
             and holdings_snapshot is None
         ):
             raise serializers.ValidationError(
-                {
-                    "holdings_snapshot": "Required for external_snapshot templates."
-                }
+                {"holdings_snapshot": "Required for external_snapshot templates."}
             )
         return attrs
 

@@ -20,7 +20,13 @@ from funds.fund_templates import (
     sync_fund_template_targets_for_version,
 )
 from funds.funds import allocate_from_position, reset_portfolio_to_value
-from funds.models import Fund, FundHoldingsSnapshot, FundTemplate, FundVersion, FundVersionAllocation
+from funds.models import (
+    Fund,
+    FundHoldingsSnapshot,
+    FundTemplate,
+    FundVersion,
+    FundVersionAllocation,
+)
 from funds.portfolio.available_interest import portfolio_interest, ticker_interest
 from funds.portfolio.fund_activity import fund_activity as fund_activity_payload
 from funds.portfolio.models import (
@@ -341,9 +347,7 @@ class FundVersionViewSet(
         return Response(self.get_serializer(fund_version, context=context).data)
 
     @action(detail=True, methods=["post"])
-    def advance_template_dca(
-        self, request: Request, pk: str | None = None
-    ) -> Response:
+    def advance_template_dca(self, request: Request, pk: str | None = None) -> Response:
         return self._apply(request, advance_fund_template_dca)
 
 
