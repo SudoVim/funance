@@ -129,11 +129,7 @@ def shopping_list(
     version_id = (
         str(loaded.active_version.pk) if loaded.active_version is not None else None
     )
-    buy_as_of = (
-        reference_as_of
-        if reference_as_of is not None
-        else parse_as_of(None)
-    )
+    buy_as_of = reference_as_of if reference_as_of is not None else parse_as_of(None)
     sell_as_of = sale_order_session_date(buy_as_of)
     empty = _empty_payload(loaded, version_id, threshold)
     if loaded.active_version is None:
